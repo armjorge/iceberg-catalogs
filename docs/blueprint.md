@@ -1,6 +1,6 @@
 # Warehouse-agnostic ingestion: blueprint
 
-Draft 9, December 24, 2026. Nothing is deployed yet. Items marked **(proposed)** are not confirmed yet.
+Draft 11, December 24, 2026. Nothing is deployed yet. Items marked **(proposed)** are not confirmed yet.
 
 This file is safe to publish: every initiative and dataset in it is an example. Real ones live in the private repo.
 
@@ -59,8 +59,8 @@ flowchart LR
 - The code is written once, in the public repo. The private repo doesn't copy it: a settings file names the release to use, such as `v0.1.0`.
 - Changing that release number on the private repo's `main` branch builds the container image and deploys. The private repo takes the code from the public one, so the public repo never needs a credential for the private one.
 - Merging a rule or description on the private `main` branch copies it to S3. No new release is needed.
-- The AWS deploy role trusts only the private repo's `main` branch, through GitHub's short-lived sign-in (OIDC). GitHub repos created after July 15, 2026 include numeric owner and repo IDs in that identity, so the trust rule must use that format.
-- The first `catalog init` runs from a computer with `aws login`, because it creates the role that GitHub uses afterwards.
+- The private repo uses two AWS roles through GitHub's short-lived sign-in (OIDC). The deploy role trusts only its `main` branch. The check role is read-only and trusts `main` and pull requests. GitHub repos created after July 15, 2026 include numeric owner and repo IDs in that identity, so the trust rule must use that format.
+- The first `catalog init` runs once from a computer with `aws login`, because it creates the roles that GitHub uses afterwards. GitHub Actions deploys everything else.
 
 ### AWS layout (proposed)
 
@@ -142,8 +142,9 @@ Glue Data Catalog
 | Alerts | SNS topic | Sends the alert emails | 1 |
 | Alerts | CloudWatch logs and alarm | Loader logs, and an alarm when a load fails | 1 |
 | Alerts | AWS Budgets alert | Email when the month goes over the limit | 1 |
-| Access | IAM role for the loader | Reads the inbox and rules, writes originals and tables | 1 |
-| Access | IAM role and identity provider for GitHub | Lets only the private repo deploy, without saved keys | 1 |
+| Access | IAM role for the loader | Reads uploads, rules and tables, writes originals and tables | 1 |
+| Access | IAM roles and identity provider for GitHub | A deploy role for the private repo's `main` branch and a read-only check role, without saved keys | 1 |
+| Access | IAM permissions boundary | The most that any role created by the deploy role can do | 1 |
 | Access | IAM upload-only permission per dataset, for scripts | Lets a script add files to one dataset's address and nothing else | 3 |
 | Access | IAM role for Fivetran (optional) | Writes to `fivetran/` and to its own Glue databases | 7 |
 | Access | IAM read-only role per warehouse and initiative | Lets each warehouse read only its databases | 6 |
@@ -162,21 +163,51 @@ Iceberg keeps old table versions after a reload or correction. A scheduled clean
 
 ## 4. Features, in build order
 
-### 4.1 `init`: connect or create the infrastructure
+### 4.1 `init` and deploy: connect or create the infrastructure
+GitHub Actions in the private repo deploys everything. A computer is needed once, to create what GitHub needs to sign in to AWS.
+
+**Once, from a computer: `catalog init`**
 - Uses the current `aws login` session. If there is none, it says so and stops.
-- Looks for the bucket name in this order: name given by the user, local setting, AWS Parameter Store, then a default with a unique ending.
-- Compares AWS with the expected list: the step 1 objects in the AWS layout table of section 3.
-- Saves the bucket name locally and in Parameter Store only after a successful connection.
-- Terraform does the comparison and creation (proposed). Its state is kept in S3, never only on the computer.
-- The public repo includes a template for the private one: settings file, `rules/`, `descriptions/` and the deploy workflow (proposed).
+- Lists what is missing and, after a yes, creates only the Terraform state bucket, the GitHub sign-in provider (reused if the account has one), the deploy role, the check role and the permissions boundary.
+- Creates nothing else. Later runs only connect and compare. If a new release needs different sign-in permissions, `init` shows the change and applies it after a yes.
+- Looks for the bucket name in this order: name given by the user, local setting, AWS Parameter Store, then a default with a unique ending. The ending is a short code made from the account number, never the number itself.
+- Saves the bucket name locally only after a successful connection.
+
+**Everything else: two workflows in the private repo**
+
+| Workflow | Starts | What it does | AWS role |
+|---|---|---|---|
+| Check | On each pull request, and on demand | Compares AWS with the expected list and reports what is connected, missing or different. Changes nothing | Check role, read-only |
+| Deploy | When a pull request is merged to `main` | Builds the container image, creates or updates the objects, then runs the check again | Deploy role |
+
+- The merge is the yes. The pull request shows the full list of changes first.
+- The report is a readable summary plus a JSON file, so a person or an agent can start a check and read the result from GitHub, with no AWS access.
+- The expected list is the step 1 objects in the table of section 3. Terraform does the comparison and creation (proposed). Its state is kept in S3, never only on the computer.
+- The bucket name, alert email and spending limit are in the private repo's settings file. No one has to type them again.
+- Deploy writes the bucket name to Parameter Store last, only after everything else succeeds.
+- The image is built in GitHub Actions for the processor type set in Lambda and Fargate, so a computer doesn't need Docker.
+- The public repo includes a template for the private one: settings file, `rules/`, `descriptions/` and both workflows (proposed). Its own workflows run tests only.
+
+**Permissions**
+- The check role can read settings and the Terraform state. It can see file names, but it can't open the files or tables.
+- The deploy role manages only this app's objects. It can't change its own permissions, the check role or the boundary, and every role it creates must carry the boundary.
+- The loader reads all four areas, because adding rows to a table starts by reading it. It writes `originals/` and `warehouse/`, and deletes only from `inbox/`. It can never delete from `originals/`.
+
+**Cost settings (proposed)**
+- Encryption with S3's own keys, which has no monthly key charge.
+- Logs are kept 30 days, and the 10 latest container images are kept.
+- Replaced or deleted files in `inbox/` and `warehouse/` are removed for good after 30 days. This never applies to `originals/`.
 
 **Done when**
-- Everything exists: it connects and changes nothing.
-- Something is missing: it lists it and creates only that, after a yes.
-- Something differs: it shows the difference and changes nothing.
-- The bucket belongs to someone else: it asks for another name.
+- Everything exists: the check says connected and changes nothing.
+- Something is missing: the pull request lists it, and deploy creates only that.
+- Someone changed an object outside GitHub: check shows the difference, and deploy stops without changing anything.
+- A new release or setting changes an object: the pull request shows it, separately from changes made outside GitHub, and deploy applies only that change.
+- A plan that would delete or replace a bucket always stops.
+- The account has no default network, or the bucket name belongs to someone else: check says so before anything is created.
 - On a freshly formatted computer, `aws login` and `catalog init` are enough to reconnect.
-- No workflow in the public repo can sign in to AWS. The private repo's `main` branch can, and no AWS key is saved in either repo.
+- No workflow in the public repo can sign in to AWS, and no AWS key is saved in either repo.
+- An agent can start a check and read its report using only GitHub.
 
 ### 4.2 Dataset rules
 One YAML file per table. Each dataset is set as schema on write or schema on read in the Schema page.
@@ -339,7 +370,7 @@ This file goes in the public repo as `docs/blueprint.md`. Prompts go in the Curs
 | Step | Prompt |
 |---|---|
 | Principles, once | `/speckit-constitution` with sections 1 and 2 |
-| 1. Infrastructure | `/speckit-specify Build section 4.1 of docs/blueprint.md` |
+| 1. Infrastructure and deploy | `/speckit-specify Build section 4.1 of docs/blueprint.md` |
 | 2. Dataset rules | `/speckit-specify Build section 4.2 of docs/blueprint.md` |
 | 3. Upload and load | `/speckit-specify Build section 4.3 of docs/blueprint.md` |
 | 4. Descriptions and tags | `/speckit-specify Build section 4.4 of docs/blueprint.md` |
