@@ -1,4 +1,17 @@
-mock_provider "aws" {}
+mock_provider "aws" {
+  mock_data "aws_caller_identity" {
+    defaults = {
+      account_id = "123456789012"
+    }
+  }
+
+  mock_data "aws_vpc" {
+    defaults = {
+      id         = "vpc-aaaaaaaa"
+      cidr_block = "172.31.0.0/16"
+    }
+  }
+}
 
 variables {
   main_bucket_name  = "iceberg-catalogs-aaaaaaaaaaaa"

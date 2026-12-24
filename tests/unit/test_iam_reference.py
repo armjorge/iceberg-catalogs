@@ -115,3 +115,75 @@ def test_resource_limits_present():
         for statement in doc["Statement"]:
             assert "Resource" in statement
             assert statement["Resource"]
+
+
+def _grants(document: dict) -> set[tuple[str, str, str, str]]:
+    import json
+
+    def as_list(value):
+        return value if isinstance(value, list) else [value]
+
+    def canonical(value):
+        if isinstance(value, dict):
+            return {key: canonical(item) for key, item in value.items()}
+        if isinstance(value, list):
+            items = sorted((canonical(item) for item in value), key=lambda item: json.dumps(item, sort_keys=True))
+            return items[0] if len(items) == 1 else items
+        return value
+
+    grants = set()
+    for statement in document.get("Statement", []):
+        condition = json.dumps(canonical(statement.get("Condition") or {}), sort_keys=True)
+        for action in as_list(statement.get("Action", [])):
+            for resource in as_list(statement.get("Resource", [])):
+                grants.add((statement.get("Effect", ""), action, resource, condition))
+    return grants
+
+
+def test_loader_and_task_exec_policy_sizes_and_actions(service_index):
+    policies = extract_contract_policies()
+    rendered = [
+        render_policy(policies["loader-permissions"], VALUES),
+        render_policy(policies["task-exec-permissions"], VALUES),
+        render_policy(policies["boundary"], VALUES),
+    ]
+    assert len(compact(rendered[2])) <= 6144
+    for doc in rendered[:2]:
+        assert len(compact(doc)) <= 10240
+    used = []
+    for doc in rendered:
+        for statement in doc["Statement"]:
+            value = statement["Action"]
+            used.extend([value] if isinstance(value, str) else value)
+    missing = []
+    cache: dict[str, set[str]] = {}
+    for action in used:
+        if action.endswith("*"):
+            continue
+        prefix, _, name = action.partition(":")
+        if prefix not in cache:
+            cache[prefix] = _actions_for(service_index, prefix)
+        known = cache[prefix]
+        assert known, f"service {prefix} was not found in the public reference"
+        if name not in known and action not in known:
+            missing.append(action)
+    assert missing == []
+    for statement in rendered[0]["Statement"] + rendered[1]["Statement"]:
+        assert "Resource" in statement
+        condition = statement.get("Condition") or {}
+        for operator_values in condition.values():
+            for condition_key in operator_values:
+                assert condition_key in KNOWN_CONDITION_KEYS
+
+
+def test_boundary_allows_every_loader_and_task_execution_permission():
+    policies = extract_contract_policies()
+    boundary = _grants(render_policy(policies["boundary"], VALUES))
+    loader = _grants(render_policy(policies["loader-permissions"], VALUES))
+    task_exec = _grants(render_policy(policies["task-exec-permissions"], VALUES))
+    missing = [grant for grant in loader | task_exec if grant[0] == "Allow" and grant not in boundary]
+    assert missing == []
+    denies = [grant for grant in loader if grant[0] == "Deny"]
+    for grant in denies:
+        assert grant in boundary
+

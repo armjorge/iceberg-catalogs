@@ -52,6 +52,12 @@ def load_init_policies() -> dict[str, dict]:
     return {name: load_policy_file(INIT_POLICIES / f"{name}.json") for name in names}
 
 
+def load_deploy_policies() -> dict[str, dict]:
+    """Loader and task-execution policies from the files Terraform applies. Never from specs/."""
+    names = ("loader-trust", "task-exec-trust", "loader-permissions", "task-exec-permissions")
+    return {name: load_policy_file(DEPLOY_POLICIES / f"{name}.json") for name in names}
+
+
 def render_policy(document: dict | str, values: dict[str, str]) -> dict:
     raw = document if isinstance(document, str) else json.dumps(document)
     for key in PLACEHOLDERS:

@@ -17,6 +17,7 @@ from catalog.check.classify import STEP1_IDS, classify_plans
 from catalog.check.inspect import DEPLOY_STATE_KEY, inspect_inventory
 from catalog.check.report import build_report, redact, write_report
 from catalog.check.settings import SettingsError, load_private_settings, validate_settings
+from catalog.deploy.image import loader_image_uri
 from catalog.init.inventory import INIT_IDS, STATE_KEY, read_applied
 from catalog.init.names import state_bucket_name
 from catalog.init.session import NeedsLogin, PrivateRepo, repo_from_deploy_trust, repo_from_trust, require_session
@@ -129,7 +130,7 @@ def plan_states(
         modules.append((INIT_DIR, STATE_KEY, {}))
     if deploy:
         # The same image address deploy uses, so an image that is already live is not a change.
-        image = f"{account_id}.dkr.ecr.{region}.amazonaws.com/iceberg-catalogs-loader:{settings['release']}"
+        image = loader_image_uri(account_id, region, settings["release"])
         extra = {
             "alert_email": settings["alert_email"],
             "monthly_limit_usd": settings["monthly_limit_usd"],

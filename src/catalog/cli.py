@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 
 from catalog.check.run import run_check
+from catalog.deploy.run import run_deploy
 from catalog.init.run import run_init
 
 
@@ -23,6 +24,10 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--settings")
     check.add_argument("--report")
     check.add_argument("--json", action="store_true")
+    deploy = sub.add_parser("deploy", help="Apply the listed step 1 change after a merged pull request")
+    deploy.add_argument("--settings")
+    deploy.add_argument("--report")
+    deploy.add_argument("--json", action="store_true")
     return parser
 
 
@@ -33,6 +38,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_init(args)
     if args.command == "check":
         return run_check(args)
+    if args.command == "deploy":
+        return run_deploy(args)
     parser.print_help()
     return 1
 

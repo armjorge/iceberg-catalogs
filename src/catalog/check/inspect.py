@@ -15,7 +15,7 @@ from catalog.init.inventory import (
 )
 from catalog.init.names import unique_ending
 from catalog.init.session import PrivateRepo
-from catalog.policies import extract_contract_policies, render_policy
+from catalog.policies import load_deploy_policies, render_policy
 
 DEPLOY_STATE_KEY = "iceberg-catalogs/deploy.tfstate"
 MISSING_CODES = {
@@ -214,7 +214,7 @@ def _check_security_group(clients, connected, missing, differs) -> None:
 
 
 def _check_loader_roles(clients, values, applied, connected, missing, changes, differs) -> None:
-    contract = extract_contract_policies()
+    contract = load_deploy_policies()
     iam = clients["iam"]
     for role_name, object_id, policy_name, resource in (
         ("iceberg-catalogs-loader", "iam_loader", "loader", "loader"),

@@ -106,8 +106,30 @@ class TerraformRunner:
         shown = self._run(["show", "-json", str(plan_file)])
         return json.loads(shown.stdout)
 
+    def write_plan(self, *, lock: bool = True) -> tuple[Path, dict[str, Any]]:
+        """Save the deploy plan. Apply must use this exact file."""
+        plan_file = self.workdir / "deploy.tfplan"
+        plan_file.unlink(missing_ok=True)
+        args = ["plan", "-input=false", "-no-color", f"-out={plan_file}"]
+        if not lock:
+            args.append("-lock=false")
+        args.extend(self._var_args())
+        result = self._run(args, check=False)
+        if result.returncode != 0:
+            protected = protected_buckets(result.stderr)
+            if not protected:
+                raise TerraformError(result.stderr or result.stdout or "terraform plan failed")
+            actions = {"actions": ["delete", "create"]}
+            return plan_file, {"resource_changes": [{"address": address, "change": actions} for address in protected]}
+        shown = self._run(["show", "-json", str(plan_file)])
+        return plan_file, json.loads(shown.stdout)
+
     def apply(self) -> None:
         self._run(["apply", "-input=false", "-auto-approve", "-no-color", *self._var_args()])
+
+    def apply_saved_plan(self, plan_file: Path) -> None:
+        """Apply the plan that was saved. Do not plan again."""
+        self._run(["apply", "-input=false", "-auto-approve", "-no-color", str(plan_file)])
 
     def output_json(self) -> dict[str, Any]:
         result = self._run(["show", "-json"], check=False)

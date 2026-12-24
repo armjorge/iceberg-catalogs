@@ -97,6 +97,47 @@ def run_check(
     return code, payload
 
 
+def run_deploy(
+    aws: dict,
+    tmp_path: Path,
+    extra: list[str] | None = None,
+    *,
+    settings: dict | None = None,
+) -> tuple[int, dict]:
+    import boto3
+    import contextlib
+    import io
+
+    os.environ["CATALOG_TF_WORKDIR"] = str(Path(aws["tmp"]) / "tf-deploy")
+    sts = boto3.client(
+        "sts",
+        region_name="us-east-1",
+        endpoint_url=aws["endpoint"],
+        aws_access_key_id="testing",
+        aws_secret_access_key="testing",
+        aws_session_token="testing",
+    )
+    account = sts.get_caller_identity()["Account"]
+    ending = unique_ending(account)
+    settings_path = write_check_settings(
+        Path(tmp_path) / "settings.yml", f"iceberg-catalogs-{ending}", account, settings
+    )
+    report = Path(tmp_path) / "check-report.json"
+    report.unlink(missing_ok=True)
+    args = ["deploy", "--json", "--settings", str(settings_path), "--report", str(report)]
+    if extra:
+        args.extend(extra)
+    buf = io.StringIO()
+    err = io.StringIO()
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
+        code = main(args)
+    payload = json.loads(buf.getvalue()) if buf.getvalue().strip() else {"result": "failed", "changed": False}
+    if report.exists() and payload.get("result") not in {"failed", "needs-login"}:
+        payload = json.loads(report.read_text(encoding="utf-8"))
+    payload.setdefault("changed", False)
+    return code, payload
+
+
 def account_id(boto_clients) -> str:
     return boto_clients["sts"].get_caller_identity()["Account"]
 
