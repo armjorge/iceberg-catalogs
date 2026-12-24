@@ -4,7 +4,10 @@ Placeholders:
 
 - `<account-id>` is the AWS account number. Never committed to the
   public repo
-- `<ending>` is the unique bucket ending
+- `<bucket>` is the main bucket name, the default or the one the
+  operator chose. Changing it changes these permissions, so run
+  `catalog init` again
+- `<ending>` is the unique ending, used by the state bucket
 - `<region>` is `us-east-1` (proposed)
 - `<owner>`, `<repo>`, `<owner-id>`, `<repo-id>` identify the private
   repo
@@ -153,7 +156,7 @@ permission to confirm that the bucket exists. It can never open a file.
         "s3:ListTagsForResource"
       ],
       "Resource": [
-        "arn:aws:s3:::iceberg-catalogs-<ending>",
+        "arn:aws:s3:::<bucket>",
         "arn:aws:s3:::iceberg-catalogs-state-<ending>"
       ]
     },
@@ -266,7 +269,7 @@ permission to confirm that the bucket exists. It can never open a file.
         "s3:GetObject",
         "s3:GetObjectVersion"
       ],
-      "Resource": "arn:aws:s3:::iceberg-catalogs-<ending>/*"
+      "Resource": "arn:aws:s3:::<bucket>/*"
     }
   ]
 }
@@ -320,7 +323,7 @@ permission to confirm that the bucket exists. It can never open a file.
         "s3:ListTagsForResource"
       ],
       "Resource": [
-        "arn:aws:s3:::iceberg-catalogs-<ending>",
+        "arn:aws:s3:::<bucket>",
         "arn:aws:s3:::iceberg-catalogs-state-<ending>"
       ]
     },
@@ -402,7 +405,7 @@ permission to confirm that the bucket exists. It can never open a file.
         "s3:PutBucketTagging",
         "s3:TagResource"
       ],
-      "Resource": "arn:aws:s3:::iceberg-catalogs-<ending>"
+      "Resource": "arn:aws:s3:::<bucket>"
     },
     {
       "Sid": "AppObjects",
@@ -607,7 +610,7 @@ permission to confirm that the bucket exists. It can never open a file.
       "Effect": "Deny",
       "Action": "s3:DeleteBucket",
       "Resource": [
-        "arn:aws:s3:::iceberg-catalogs-<ending>",
+        "arn:aws:s3:::<bucket>",
         "arn:aws:s3:::iceberg-catalogs-state-<ending>"
       ]
     },
@@ -620,7 +623,7 @@ permission to confirm that the bucket exists. It can never open a file.
         "s3:DeleteObject",
         "s3:DeleteObjectVersion"
       ],
-      "Resource": "arn:aws:s3:::iceberg-catalogs-<ending>/*"
+      "Resource": "arn:aws:s3:::<bucket>/*"
     }
   ]
 }
@@ -644,7 +647,7 @@ database or a table.
       "Sid": "ListFiles",
       "Effect": "Allow",
       "Action": "s3:ListBucket",
-      "Resource": "arn:aws:s3:::iceberg-catalogs-<ending>"
+      "Resource": "arn:aws:s3:::<bucket>"
     },
     {
       "Sid": "ReadFiles",
@@ -654,10 +657,10 @@ database or a table.
         "s3:GetObjectVersion"
       ],
       "Resource": [
-        "arn:aws:s3:::iceberg-catalogs-<ending>/inbox/*",
-        "arn:aws:s3:::iceberg-catalogs-<ending>/rules/*",
-        "arn:aws:s3:::iceberg-catalogs-<ending>/originals/*",
-        "arn:aws:s3:::iceberg-catalogs-<ending>/warehouse/*"
+        "arn:aws:s3:::<bucket>/inbox/*",
+        "arn:aws:s3:::<bucket>/rules/*",
+        "arn:aws:s3:::<bucket>/originals/*",
+        "arn:aws:s3:::<bucket>/warehouse/*"
       ]
     },
     {
@@ -668,15 +671,15 @@ database or a table.
         "s3:AbortMultipartUpload"
       ],
       "Resource": [
-        "arn:aws:s3:::iceberg-catalogs-<ending>/originals/*",
-        "arn:aws:s3:::iceberg-catalogs-<ending>/warehouse/*"
+        "arn:aws:s3:::<bucket>/originals/*",
+        "arn:aws:s3:::<bucket>/warehouse/*"
       ]
     },
     {
       "Sid": "DeleteFromInboxOnly",
       "Effect": "Allow",
       "Action": "s3:DeleteObject",
-      "Resource": "arn:aws:s3:::iceberg-catalogs-<ending>/inbox/*"
+      "Resource": "arn:aws:s3:::<bucket>/inbox/*"
     },
     {
       "Sid": "NeverDeleteOriginals",
@@ -685,7 +688,7 @@ database or a table.
         "s3:DeleteObject",
         "s3:DeleteObjectVersion"
       ],
-      "Resource": "arn:aws:s3:::iceberg-catalogs-<ending>/originals/*"
+      "Resource": "arn:aws:s3:::<bucket>/originals/*"
     },
     {
       "Sid": "ReadQueue",
@@ -818,7 +821,7 @@ could not reach another app's objects or delete from `originals/`.
       "Sid": "ListFiles",
       "Effect": "Allow",
       "Action": "s3:ListBucket",
-      "Resource": "arn:aws:s3:::iceberg-catalogs-<ending>"
+      "Resource": "arn:aws:s3:::<bucket>"
     },
     {
       "Sid": "ReadFiles",
@@ -828,10 +831,10 @@ could not reach another app's objects or delete from `originals/`.
         "s3:GetObjectVersion"
       ],
       "Resource": [
-        "arn:aws:s3:::iceberg-catalogs-<ending>/inbox/*",
-        "arn:aws:s3:::iceberg-catalogs-<ending>/rules/*",
-        "arn:aws:s3:::iceberg-catalogs-<ending>/originals/*",
-        "arn:aws:s3:::iceberg-catalogs-<ending>/warehouse/*"
+        "arn:aws:s3:::<bucket>/inbox/*",
+        "arn:aws:s3:::<bucket>/rules/*",
+        "arn:aws:s3:::<bucket>/originals/*",
+        "arn:aws:s3:::<bucket>/warehouse/*"
       ]
     },
     {
@@ -842,15 +845,15 @@ could not reach another app's objects or delete from `originals/`.
         "s3:AbortMultipartUpload"
       ],
       "Resource": [
-        "arn:aws:s3:::iceberg-catalogs-<ending>/originals/*",
-        "arn:aws:s3:::iceberg-catalogs-<ending>/warehouse/*"
+        "arn:aws:s3:::<bucket>/originals/*",
+        "arn:aws:s3:::<bucket>/warehouse/*"
       ]
     },
     {
       "Sid": "DeleteFromInboxOnly",
       "Effect": "Allow",
       "Action": "s3:DeleteObject",
-      "Resource": "arn:aws:s3:::iceberg-catalogs-<ending>/inbox/*"
+      "Resource": "arn:aws:s3:::<bucket>/inbox/*"
     },
     {
       "Sid": "NeverDeleteOriginals",
@@ -859,7 +862,7 @@ could not reach another app's objects or delete from `originals/`.
         "s3:DeleteObject",
         "s3:DeleteObjectVersion"
       ],
-      "Resource": "arn:aws:s3:::iceberg-catalogs-<ending>/originals/*"
+      "Resource": "arn:aws:s3:::<bucket>/originals/*"
     },
     {
       "Sid": "ReadQueue",

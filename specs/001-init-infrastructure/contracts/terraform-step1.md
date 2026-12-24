@@ -9,7 +9,10 @@ record of its own permissions.
 Init scope, `infra/terraform/init/`, applied only by `catalog init`:
 
 - State bucket, imported after Boto3 creates it
-- GitHub OIDC provider, created or reused
+- GitHub OIDC provider. If the account already has one, it is imported,
+  never looked up as data, so later plans don't try to remove it. It has
+  `prevent_destroy` and `ignore_changes = all`, because other apps may
+  use it
 - Deploy role
 - Check role
 - Permissions boundary

@@ -8,6 +8,9 @@ settings. That release holds the Terraform files, the check command, and
 the Dockerfile. The private repo holds only settings, rules, and
 descriptions.
 
+The private repo owner, name, and ids that Terraform needs come from the
+GitHub run context, not from settings.
+
 ## Check workflow
 
 | Field | Value |
@@ -55,13 +58,15 @@ Deploy can't apply them, so it stops until init has.
 | Field | Value |
 | --- | --- |
 | File | `.github/workflows/deploy.yml` |
-| Starts | Push to `main`, which includes a merged pull request |
+| Starts | Push to `main`. It stops at once if the commit did not come from a merged pull request |
 | AWS roles | `iceberg-catalogs-check` for the check jobs, `iceberg-catalogs-deploy` for the others |
-| Permissions | `id-token: write`, `contents: read` |
+| Permissions | `id-token: write`, `contents: read`, `pull-requests: read` |
 | At the same time | One run only. A later run waits, and a running deploy is never canceled |
 
 Steps:
 
+0. Ask GitHub whether the commit came from a merged pull request. If not,
+   stop before signing in to AWS.
 1. Run the check with the check role. If the result is `differs` or
    `blocked`, stop and change nothing.
 2. Assume the deploy role through GitHub OIDC.

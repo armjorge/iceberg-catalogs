@@ -119,7 +119,11 @@ infra/terraform/
 │   ├── policies/         one file per policy in contracts/iam-roles.md
 │   └── tests/
 └── deploy/               everything else
-    ├── main.tf
+    ├── storage.tf
+    ├── access.tf
+    ├── loading.tf
+    ├── alerts.tf
+    ├── settings.tf
     ├── policies/
     └── tests/
 

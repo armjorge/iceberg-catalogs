@@ -47,7 +47,8 @@ done
 
 Expected:
 
-- pytest uses Moto and dummy keys such as `AWS_ACCESS_KEY_ID=testing`
+- pytest uses Moto's local server and dummy keys such as
+  `AWS_ACCESS_KEY_ID=testing`, for Boto3 and for Terraform
 - no test reads `~/.aws/login/cache` or a real profile
 - Terraform tests mock the AWS provider and do not call AWS
 - public CI can run the same commands with no AWS role
@@ -153,11 +154,12 @@ These steps use the operator account and are outside automated tests.
 2. `catalog init`
 3. Confirm init creates only the sign-in objects after a yes
 4. Run `catalog init` again and confirm `connected` with no changes
-5. Copy `templates/live-repo/` into the private repo and fill in
-   `settings.yml` with the values that init printed
-6. Start the private check workflow from GitHub and read
-   `check-report.json` with no AWS access
-7. Merge a pull request and confirm deploy writes Parameter Store last
+5. Give the private repo a `main` with only a README. Copy
+   `templates/live-repo/` to a new branch, fill in `settings.yml`, and
+   open a pull request. Never push the template straight to `main`
+6. Read `check-report.json` from the check that the pull request
+   started, with no AWS access
+7. Merge the pull request and confirm deploy writes Parameter Store last
 8. On a clean config directory, run `aws login` and `catalog init` and
    confirm reconnect
 
