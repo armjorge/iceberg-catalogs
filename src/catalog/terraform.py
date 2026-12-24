@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -17,6 +18,14 @@ DEPLOY_DIR = REPO_ROOT / "infra" / "terraform" / "deploy"
 
 class TerraformError(RuntimeError):
     pass
+
+
+def protected_buckets(errors: str) -> list[str]:
+    """Buckets a refused plan would delete. Empty when the plan also failed for any other reason."""
+    text = " ".join(re.sub("[│╷╵]", " ", errors).split())
+    found = re.findall(r"Resource (\S+) has lifecycle\.prevent_destroy set", text)
+    buckets = [address for address in found if address.startswith("aws_s3_bucket.")]
+    return buckets if len(buckets) == text.count("Error: ") else []
 
 
 class TerraformRunner:
@@ -42,7 +51,7 @@ class TerraformRunner:
 
     def init(self) -> None:
         self._sync_module()
-        args = ["init", "-input=false", "-reconfigure"]
+        args = ["init", "-input=false", "-no-color", "-reconfigure"]
         if not self.use_local_state:
             for key, value in self.backend.items():
                 args.append(f"-backend-config={key}={value}")
@@ -67,7 +76,7 @@ class TerraformRunner:
         return set(result.stdout.split())
 
     def import_resource(self, address: str, resource_id: str) -> None:
-        self._run(["import", "-input=false", *self._var_args(), address, resource_id])
+        self._run(["import", "-input=false", "-no-color", *self._var_args(), address, resource_id])
 
     def plan(self, *, lock: bool = True, detailed_exitcode: bool = True) -> subprocess.CompletedProcess[str]:
         args = ["plan", "-input=false", "-no-color"]
@@ -77,6 +86,25 @@ class TerraformRunner:
             args.append("-detailed-exitcode")
         args.extend(self._var_args())
         return self._run(args, check=False)
+
+    def plan_json(self, *, lock: bool = False) -> dict[str, Any]:
+        """Write a plan and return its JSON. Never applies."""
+        plan_file = self.workdir / "check.tfplan"
+        plan_file.unlink(missing_ok=True)
+        args = ["plan", "-input=false", "-no-color", f"-out={plan_file}"]
+        if not lock:
+            args.append("-lock=false")
+        args.extend(self._var_args())
+        result = self._run(args, check=False)
+        if result.returncode != 0:
+            protected = protected_buckets(result.stderr)
+            if not protected:
+                raise TerraformError(result.stderr or result.stdout or "terraform plan failed")
+            # prevent_destroy made Terraform refuse the plan. Say what it wanted to do instead of failing.
+            actions = {"actions": ["delete", "create"]}
+            return {"resource_changes": [{"address": address, "change": actions} for address in protected]}
+        shown = self._run(["show", "-json", str(plan_file)])
+        return json.loads(shown.stdout)
 
     def apply(self) -> None:
         self._run(["apply", "-input=false", "-auto-approve", "-no-color", *self._var_args()])

@@ -78,7 +78,10 @@ def repo_from_deploy_trust(iam_client) -> PrivateRepo | None:
         if is_not_found(exc):
             return None
         raise
-    doc = role["Role"]["AssumeRolePolicyDocument"]
+    return repo_from_trust(role["Role"]["AssumeRolePolicyDocument"])
+
+
+def repo_from_trust(doc: dict | str) -> PrivateRepo | None:
     if isinstance(doc, str):
         doc = json.loads(doc)
     for statement in doc.get("Statement", []):

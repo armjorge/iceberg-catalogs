@@ -91,10 +91,10 @@ def inspect_init_inventory(
     return inventory
 
 
-def read_applied(s3, state_bucket: str) -> dict[str, str] | None:
-    """What init last applied, from its own record. None when init never finished a step."""
+def read_applied(s3, state_bucket: str, key: str = STATE_KEY) -> dict[str, str] | None:
+    """What init or deploy last applied, from its own record. None when it never finished a step."""
     try:
-        body = s3.get_object(Bucket=state_bucket, Key=STATE_KEY)["Body"].read()
+        body = s3.get_object(Bucket=state_bucket, Key=key)["Body"].read()
     except ClientError as exc:
         if is_not_found(exc):
             return None
@@ -106,6 +106,8 @@ def read_applied(s3, state_bucket: str) -> dict[str, str] | None:
         for instance in resource.get("instances", []):
             attributes = instance.get("attributes") or {}
             document = attributes.get("assume_role_policy") or attributes.get("policy")
+            if resource["type"] == "aws_ssm_parameter":
+                document = attributes.get("value")
             if document:
                 applied[f"{resource['type']}.{resource['name']}"] = document
     return applied
@@ -120,6 +122,21 @@ def permission_delta(current: dict, desired: dict) -> list[str]:
     """Every permission added or removed, with the resource and condition it applies to."""
     before, after = _grants(current), _grants(desired)
     return _describe("added", after - before) + _describe("removed", before - after)
+
+
+def extra_policies(iam, role_name: str, policy_name: str) -> list[str]:
+    """Policies on the role that this tool never adds. Each one is access someone gave by hand."""
+    inline = [
+        name
+        for page in iam.get_paginator("list_role_policies").paginate(RoleName=role_name)
+        for name in page["PolicyNames"]
+    ]
+    attached = [
+        policy["PolicyName"]
+        for page in iam.get_paginator("list_attached_role_policies").paginate(RoleName=role_name)
+        for policy in page["AttachedPolicies"]
+    ]
+    return sorted([name for name in inline if name != policy_name] + attached)
 
 
 def _document(value: dict | str) -> dict:
@@ -229,6 +246,11 @@ def _check_role(
         return
     if not same_policy(trust, expected_trust):
         inventory.differs.append({"id": object_id, "detail": f"{role_name} trust does not match"})
+        return
+    extra = extra_policies(iam, role_name, policy_name)
+    if extra:
+        detail = f"{role_name} has policies added outside init: {', '.join(extra)}"
+        inventory.differs.append({"id": object_id, "detail": detail})
         return
     recorded = applied.get(f"aws_iam_role_policy.{policy_name}")
     try:

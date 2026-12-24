@@ -141,21 +141,21 @@ Placeholders in IAM JSON (`<account-id>`, `<bucket>`, `<ending>`, `<region>`, `<
 
 ### Tests for User Story 3
 
-- [ ] T051 [P] [US3] Contract test for `check-report.json` fields and priority in `tests/contract/test_check_report.py` against `specs/001-init-infrastructure/contracts/workflows.md` and `data-model.md` `CheckReport.result`, `CheckReport.connected`, `CheckReport.missing`, `CheckReport.changes`, `CheckReport.differs`, `CheckReport.blockers`, and `CheckReport.changed`
-- [ ] T052 [P] [US3] Contract test that check classifies every `data-model.md` `Step1Object.id` from `specs/001-init-infrastructure/contracts/inventory-step1.md` in `tests/contract/test_inventory_check.py`
-- [ ] T053 [P] [US3] Unit test in `tests/unit/test_check_classify.py` that fixture plans produce `connected`, `missing`, `changes`, or `differs` using `data-model.md` `Step1Object.status` and `Step1Object.detail`
-- [ ] T054 [P] [US3] Unit test in `tests/unit/test_check_readonly.py` that a check run never writes AWS and sets `data-model.md` `CheckReport.changed` to false
-- [ ] T055 [P] [US3] Contract test in `tests/contract/test_check_workflow.py` that `templates/live-repo/.github/workflows/check.yml` matches the check workflow table in `specs/001-init-infrastructure/contracts/workflows.md`
+- [X] T051 [P] [US3] Contract test for `check-report.json` fields and priority in `tests/contract/test_check_report.py` against `specs/001-init-infrastructure/contracts/workflows.md` and `data-model.md` `CheckReport.result`, `CheckReport.connected`, `CheckReport.missing`, `CheckReport.changes`, `CheckReport.differs`, `CheckReport.blockers`, and `CheckReport.changed`
+- [X] T052 [P] [US3] Contract test that check classifies every `data-model.md` `Step1Object.id` from `specs/001-init-infrastructure/contracts/inventory-step1.md` in `tests/contract/test_inventory_check.py`
+- [X] T053 [P] [US3] Unit test in `tests/unit/test_check_classify.py` that fixture plans produce `connected`, `missing`, `changes`, or `differs` using `data-model.md` `Step1Object.status` and `Step1Object.detail`
+- [X] T054 [P] [US3] Unit test in `tests/unit/test_check_readonly.py` that a check run never writes AWS and sets `data-model.md` `CheckReport.changed` to false
+- [X] T055 [P] [US3] Contract test in `tests/contract/test_check_workflow.py` that `templates/live-repo/.github/workflows/check.yml` matches the check workflow table in `specs/001-init-infrastructure/contracts/workflows.md`
 
 ### Implementation for User Story 3
 
-- [ ] T056 [US3] Implement check classification in `src/catalog/check/classify.py` from `terraform plan -lock=false` JSON, including `data-model.md` `Step1Inventory.objects`, `Step1Inventory.missing`, `Step1Inventory.changes`, `Step1Inventory.differs`, and `Step1Inventory.later_step_ignored`
-- [ ] T057 [US3] Implement the readable summary and `check-report.json` writer in `src/catalog/check/report.py` using every `data-model.md` `CheckReport` field and the full JSON schema in `specs/001-init-infrastructure/contracts/workflows.md`
-- [ ] T058 [US3] Add `catalog check` in `src/catalog/cli.py` and `src/catalog/check/` so it can run both Terraform states with the check role and never applies
-- [ ] T059 [US3] Add the private repo owner, name, and ids from the GitHub run context as Terraform variables, the public-release checkout, OIDC assume of `iceberg-catalogs-check`, plan, summary, pull-request comment, and artifact upload in `templates/live-repo/.github/workflows/check.yml`
-- [ ] T060 [US3] Add placeholder-only private settings in `templates/live-repo/settings.yml` for `data-model.md` `PrivateSettings.bucket_name`, `PrivateSettings.alert_email`, `PrivateSettings.monthly_limit_usd`, `PrivateSettings.release`, `PrivateSettings.architecture`, `PrivateSettings.aws_account_id`, and `PrivateSettings.region`
-- [ ] T061 [US3] Add empty `templates/live-repo/rules/` and `templates/live-repo/descriptions/` so `data-model.md` `PrivateRepoTemplate.settings`, `PrivateRepoTemplate.rules/`, `PrivateRepoTemplate.descriptions/`, and `PrivateRepoTemplate.check_workflow` exist
-- [ ] T062 [US3] Run the User Story 3 automated tests from `specs/001-init-infrastructure/quickstart.md` with fixture inventories only
+- [X] T056 [US3] Implement check classification in `src/catalog/check/classify.py` from `terraform plan -lock=false` JSON, including `data-model.md` `Step1Inventory.objects`, `Step1Inventory.missing`, `Step1Inventory.changes`, `Step1Inventory.differs`, and `Step1Inventory.later_step_ignored`
+- [X] T057 [US3] Implement the readable summary and `check-report.json` writer in `src/catalog/check/report.py` using every `data-model.md` `CheckReport` field and the full JSON schema in `specs/001-init-infrastructure/contracts/workflows.md`
+- [X] T058 [US3] Add `catalog check` in `src/catalog/cli.py` and `src/catalog/check/` so it can run both Terraform states with the check role and never applies
+- [X] T059 [US3] Add the private repo owner, name, and ids from the GitHub run context as Terraform variables, the public-release checkout, OIDC assume of `iceberg-catalogs-check`, plan, summary, pull-request comment, and artifact upload in `templates/live-repo/.github/workflows/check.yml`
+- [X] T060 [US3] Add placeholder-only private settings in `templates/live-repo/settings.yml` for `data-model.md` `PrivateSettings.bucket_name`, `PrivateSettings.alert_email`, `PrivateSettings.monthly_limit_usd`, `PrivateSettings.release`, `PrivateSettings.architecture`, `PrivateSettings.aws_account_id`, and `PrivateSettings.region`
+- [X] T061 [US3] Add empty `templates/live-repo/rules/` and `templates/live-repo/descriptions/` so `data-model.md` `PrivateRepoTemplate.settings`, `PrivateRepoTemplate.rules/`, `PrivateRepoTemplate.descriptions/`, and `PrivateRepoTemplate.check_workflow` exist
+- [X] T062 [US3] Run the User Story 3 automated tests from `specs/001-init-infrastructure/quickstart.md` with fixture inventories only
 
 **Checkpoint**: Check reporting works in tests. Live GitHub/AWS check waits for the last phase and operator yes
 
@@ -169,16 +169,16 @@ Placeholders in IAM JSON (`<account-id>`, `<bucket>`, `<ending>`, `<region>`, `<
 
 ### Tests for User Story 5
 
-- [ ] T063 [P] [US5] Unit test in `tests/unit/test_check_differs.py` that outside changes populate `data-model.md` `CheckReport.differs` with `data-model.md` `Step1Object.detail` and leave `data-model.md` `CheckReport.changed` false
-- [ ] T064 [P] [US5] Unit test in `tests/unit/test_bucket_stop.py` that a delete or replace of `s3_main` or `s3_state` adds `data-model.md` `Step1Inventory.blockers` and `CheckReport.blockers`
-- [ ] T065 [P] [US5] Unit test in `tests/unit/test_mixed_inventory.py` that a mix of missing and differing objects reports differences and does not treat the run as create-ready
+- [X] T063 [P] [US5] Unit test in `tests/unit/test_check_differs.py` that outside changes populate `data-model.md` `CheckReport.differs` with `data-model.md` `Step1Object.detail` and leave `data-model.md` `CheckReport.changed` false
+- [X] T064 [P] [US5] Unit test in `tests/unit/test_bucket_stop.py` that a delete or replace of `s3_main` or `s3_state` adds `data-model.md` `Step1Inventory.blockers` and `CheckReport.blockers`
+- [X] T065 [P] [US5] Unit test in `tests/unit/test_mixed_inventory.py` that a mix of missing and differing objects reports differences and does not treat the run as create-ready
 
 ### Implementation for User Story 5
 
-- [ ] T066 [US5] Record outside changes from `resource_drift` in `src/catalog/check/classify.py` as `data-model.md` `Step1Inventory.differs`, separate from release or setting `Step1Inventory.changes`
-- [ ] T067 [US5] Detect bucket delete or replace in `src/catalog/check/classify.py` and set `data-model.md` `CheckReport.result` to `blocked` with reason `bucket_would_be_deleted`
-- [ ] T068 [US5] Keep Terraform `prevent_destroy` on the state bucket in `infra/terraform/init/main.tf`. The main bucket gets it in User Story 4
-- [ ] T069 [US5] Run the User Story 5 check-side tests from `specs/001-init-infrastructure/quickstart.md`. Deploy stop on these reports is verified in User Story 4
+- [X] T066 [US5] Record outside changes from `resource_drift` in `src/catalog/check/classify.py` as `data-model.md` `Step1Inventory.differs`, separate from release or setting `Step1Inventory.changes`
+- [X] T067 [US5] Detect bucket delete or replace in `src/catalog/check/classify.py` and set `data-model.md` `CheckReport.result` to `blocked` with reason `bucket_would_be_deleted`
+- [X] T068 [US5] Keep Terraform `prevent_destroy` on the state bucket in `infra/terraform/init/main.tf`. The main bucket gets it in User Story 4
+- [X] T069 [US5] Run the User Story 5 check-side tests from `specs/001-init-infrastructure/quickstart.md`. Deploy stop on these reports is verified in User Story 4
 
 **Checkpoint**: Check reports outside changes and bucket-loss plans. Deploy stop is finished with the deploy workflow
 
@@ -192,14 +192,14 @@ Placeholders in IAM JSON (`<account-id>`, `<bucket>`, `<ending>`, `<region>`, `<
 
 ### Tests for User Story 6
 
-- [ ] T070 [P] [US6] Unit test in `tests/unit/test_blockers.py` that no default network yields `data-model.md` `CheckReport.blockers` reason `no_default_network`
-- [ ] T071 [P] [US6] Unit test in `tests/unit/test_foreign_bucket.py` that `HeadBucket` 403 yields reason `bucket_owned_by_other_account` for `data-model.md` `BucketNameChoice.main_bucket`
+- [X] T070 [P] [US6] Unit test in `tests/unit/test_blockers.py` that no default network yields `data-model.md` `CheckReport.blockers` reason `no_default_network`
+- [X] T071 [P] [US6] Unit test in `tests/unit/test_foreign_bucket.py` that `HeadBucket` 403 yields reason `bucket_owned_by_other_account` for `data-model.md` `BucketNameChoice.main_bucket`
 
 ### Implementation for User Story 6
 
-- [ ] T072 [US6] Implement default-network and foreign-bucket probes in `src/catalog/check/blockers.py` and include them in the check report before any create decision
-- [ ] T073 [US6] Make init refuse to save a colliding name in `src/catalog/init/names.py` when check would report `bucket_owned_by_other_account`
-- [ ] T074 [US6] Run the User Story 6 automated tests from `specs/001-init-infrastructure/quickstart.md`
+- [X] T072 [US6] Implement default-network and foreign-bucket probes in `src/catalog/check/blockers.py` and include them in the check report before any create decision
+- [X] T073 [US6] Make init refuse to save a colliding name in `src/catalog/init/names.py` when check would report `bucket_owned_by_other_account`
+- [X] T074 [US6] Run the User Story 6 automated tests from `specs/001-init-infrastructure/quickstart.md`
 
 **Checkpoint**: Check reports both create-time blockers without touching a live account
 
@@ -213,15 +213,15 @@ Placeholders in IAM JSON (`<account-id>`, `<bucket>`, `<ending>`, `<region>`, `<
 
 ### Tests for User Story 7
 
-- [ ] T075 [P] [US7] Contract test in `tests/contract/test_public_isolation.py` that `.github/workflows/test.yml` has no `id-token: write` and no AWS role
-- [ ] T076 [P] [US7] Contract test in `tests/contract/test_private_trust.py` that `infra/terraform/init/policies/deploy-trust.json` and `infra/terraform/init/policies/check-trust.json` still equal `specs/001-init-infrastructure/contracts/iam-roles.md` and use `data-model.md` `DeployTrust.subject` and `CheckTrust.subjects`
-- [ ] T077 [P] [US7] Contract test in `tests/contract/test_no_aws_keys.py` that no workflow template and no public file contains access keys. It scans every file in `templates/live-repo/`, so it also covers the deploy workflow later
+- [X] T075 [P] [US7] Contract test in `tests/contract/test_public_isolation.py` that `.github/workflows/test.yml` has no `id-token: write` and no AWS role
+- [X] T076 [P] [US7] Contract test in `tests/contract/test_private_trust.py` that `infra/terraform/init/policies/deploy-trust.json` and `infra/terraform/init/policies/check-trust.json` still equal `specs/001-init-infrastructure/contracts/iam-roles.md` and use `data-model.md` `DeployTrust.subject` and `CheckTrust.subjects`
+- [X] T077 [P] [US7] Contract test in `tests/contract/test_no_aws_keys.py` that no workflow template and no public file contains access keys. It scans every file in `templates/live-repo/`, so it also covers the deploy workflow later
 
 ### Implementation for User Story 7
 
-- [ ] T078 [US7] Keep public CI tests-only in `.github/workflows/test.yml` and confirm it cannot assume any AWS role
-- [ ] T079 [US7] Give the private check template only short-lived OIDC in `templates/live-repo/.github/workflows/check.yml`. The deploy template gets the same rule in User Story 4
-- [ ] T080 [US7] Run the User Story 7 automated inspection tests
+- [X] T078 [US7] Keep public CI tests-only in `.github/workflows/test.yml` and confirm it cannot assume any AWS role
+- [X] T079 [US7] Give the private check template only short-lived OIDC in `templates/live-repo/.github/workflows/check.yml`. The deploy template gets the same rule in User Story 4
+- [X] T080 [US7] Run the User Story 7 automated inspection tests
 
 **Checkpoint**: Isolation and trust are verified from files and policies. Live trust inspection waits for the last phase and operator yes
 

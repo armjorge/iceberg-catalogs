@@ -43,6 +43,7 @@ release or a setting is listed under `changes` instead. See
 - Loader role can delete from `originals/`
 - Parameter Store value names a different bucket
 - A role created by deploy is missing the permissions boundary
+- A role has a policy that this tool never adds
 
 ## Missing examples
 

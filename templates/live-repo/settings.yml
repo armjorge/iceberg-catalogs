@@ -1,0 +1,9 @@
+# Placeholder values only. Fill these in the private repo after catalog init.
+# Do not commit a real account number, email, or private repo id to the public repo.
+bucket_name: REPLACE_BUCKET_NAME
+alert_email: REPLACE_ALERT_EMAIL
+monthly_limit_usd: REPLACE_MONTHLY_LIMIT
+release: v0.1.0
+architecture: x86_64
+aws_account_id: REPLACE_ACCOUNT_ID
+region: us-east-1
