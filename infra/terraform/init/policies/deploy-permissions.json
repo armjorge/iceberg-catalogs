@@ -1,0 +1,338 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DeployState",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject"
+      ],
+      "Resource": [
+        "arn:aws:s3:::iceberg-catalogs-state-<ending>/iceberg-catalogs/deploy.tfstate",
+        "arn:aws:s3:::iceberg-catalogs-state-<ending>/iceberg-catalogs/deploy.tfstate.tflock"
+      ]
+    },
+    {
+      "Sid": "ReleaseStateLock",
+      "Effect": "Allow",
+      "Action": "s3:DeleteObject",
+      "Resource": "arn:aws:s3:::iceberg-catalogs-state-<ending>/iceberg-catalogs/deploy.tfstate.tflock"
+    },
+    {
+      "Sid": "ReadBucketSettings",
+      "Effect": "Allow",
+      "Action": [
+        "s3:ListBucket",
+        "s3:GetBucket*",
+        "s3:GetEncryptionConfiguration",
+        "s3:GetLifecycleConfiguration",
+        "s3:GetReplicationConfiguration",
+        "s3:GetAccelerateConfiguration",
+        "s3:ListTagsForResource"
+      ],
+      "Resource": [
+        "arn:aws:s3:::<bucket>",
+        "arn:aws:s3:::iceberg-catalogs-state-<ending>"
+      ]
+    },
+    {
+      "Sid": "ReadAppObjects",
+      "Effect": "Allow",
+      "Action": [
+        "sqs:GetQueueAttributes",
+        "sqs:GetQueueUrl",
+        "sqs:ListQueueTags",
+        "lambda:GetFunction",
+        "lambda:GetFunctionConfiguration",
+        "lambda:GetFunctionCodeSigningConfig",
+        "lambda:ListVersionsByFunction",
+        "lambda:ListTags",
+        "lambda:GetPolicy",
+        "ecs:DescribeClusters",
+        "ecs:ListTagsForResource",
+        "ecr:DescribeRepositories",
+        "ecr:DescribeImages",
+        "ecr:ListImages",
+        "ecr:GetLifecyclePolicy",
+        "ecr:GetRepositoryPolicy",
+        "ecr:ListTagsForResource",
+        "sns:GetTopicAttributes",
+        "sns:GetSubscriptionAttributes",
+        "sns:ListSubscriptionsByTopic",
+        "sns:ListTagsForResource",
+        "logs:ListTagsForResource",
+        "cloudwatch:ListTagsForResource",
+        "budgets:ViewBudget",
+        "budgets:ListTagsForResource",
+        "ssm:GetParameter",
+        "ssm:GetParameters",
+        "ssm:ListTagsForResource"
+      ],
+      "Resource": [
+        "arn:aws:sqs:<region>:<account-id>:iceberg-catalogs-*",
+        "arn:aws:lambda:<region>:<account-id>:function:iceberg-catalogs-*",
+        "arn:aws:ecs:<region>:<account-id>:cluster/iceberg-catalogs",
+        "arn:aws:ecs:<region>:<account-id>:task-definition/iceberg-catalogs-loader:*",
+        "arn:aws:ecr:<region>:<account-id>:repository/iceberg-catalogs-*",
+        "arn:aws:sns:<region>:<account-id>:iceberg-catalogs-*",
+        "arn:aws:logs:<region>:<account-id>:log-group:/aws/lambda/iceberg-catalogs-*",
+        "arn:aws:logs:<region>:<account-id>:log-group:/ecs/iceberg-catalogs-*",
+        "arn:aws:cloudwatch:<region>:<account-id>:alarm:iceberg-catalogs-*",
+        "arn:aws:budgets::<account-id>:budget/iceberg-catalogs-*",
+        "arn:aws:ssm:<region>:<account-id>:parameter/iceberg-catalogs/*"
+      ]
+    },
+    {
+      "Sid": "ReadWithoutObjectLimits",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DescribeVpcs",
+        "ec2:DescribeVpcAttribute",
+        "ec2:DescribeSubnets",
+        "ec2:DescribeSecurityGroups",
+        "ec2:DescribeSecurityGroupRules",
+        "ec2:DescribeNetworkInterfaces",
+        "ecs:DescribeTaskDefinition",
+        "logs:DescribeLogGroups",
+        "cloudwatch:DescribeAlarms",
+        "ssm:DescribeParameters",
+        "sts:GetCallerIdentity"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "MainBucket",
+      "Effect": "Allow",
+      "Action": [
+        "s3:CreateBucket",
+        "s3:PutBucketVersioning",
+        "s3:PutEncryptionConfiguration",
+        "s3:PutBucketPublicAccessBlock",
+        "s3:PutBucketOwnershipControls",
+        "s3:PutLifecycleConfiguration",
+        "s3:PutBucketTagging",
+        "s3:TagResource"
+      ],
+      "Resource": "arn:aws:s3:::<bucket>"
+    },
+    {
+      "Sid": "AppObjects",
+      "Effect": "Allow",
+      "Action": [
+        "sqs:CreateQueue",
+        "sqs:SetQueueAttributes",
+        "sqs:TagQueue",
+        "lambda:CreateFunction",
+        "lambda:UpdateFunctionCode",
+        "lambda:UpdateFunctionConfiguration",
+        "lambda:TagResource",
+        "ecs:CreateCluster",
+        "ecs:RegisterTaskDefinition",
+        "ecs:TagResource",
+        "ecr:CreateRepository",
+        "ecr:PutLifecyclePolicy",
+        "ecr:SetRepositoryPolicy",
+        "ecr:TagResource",
+        "ecr:BatchCheckLayerAvailability",
+        "ecr:GetDownloadUrlForLayer",
+        "ecr:BatchGetImage",
+        "ecr:InitiateLayerUpload",
+        "ecr:UploadLayerPart",
+        "ecr:CompleteLayerUpload",
+        "ecr:PutImage",
+        "sns:CreateTopic",
+        "sns:SetTopicAttributes",
+        "sns:Subscribe",
+        "sns:TagResource",
+        "logs:CreateLogGroup",
+        "logs:PutRetentionPolicy",
+        "logs:TagResource",
+        "cloudwatch:PutMetricAlarm",
+        "cloudwatch:TagResource",
+        "budgets:ModifyBudget",
+        "budgets:TagResource",
+        "ssm:PutParameter",
+        "ssm:AddTagsToResource"
+      ],
+      "Resource": [
+        "arn:aws:sqs:<region>:<account-id>:iceberg-catalogs-*",
+        "arn:aws:lambda:<region>:<account-id>:function:iceberg-catalogs-*",
+        "arn:aws:ecs:<region>:<account-id>:cluster/iceberg-catalogs",
+        "arn:aws:ecs:<region>:<account-id>:task-definition/iceberg-catalogs-loader:*",
+        "arn:aws:ecr:<region>:<account-id>:repository/iceberg-catalogs-*",
+        "arn:aws:sns:<region>:<account-id>:iceberg-catalogs-*",
+        "arn:aws:logs:<region>:<account-id>:log-group:/aws/lambda/iceberg-catalogs-*",
+        "arn:aws:logs:<region>:<account-id>:log-group:/ecs/iceberg-catalogs-*",
+        "arn:aws:cloudwatch:<region>:<account-id>:alarm:iceberg-catalogs-*",
+        "arn:aws:budgets::<account-id>:budget/iceberg-catalogs-*",
+        "arn:aws:ssm:<region>:<account-id>:parameter/iceberg-catalogs/*"
+      ]
+    },
+    {
+      "Sid": "NoObjectLimits",
+      "Effect": "Allow",
+      "Action": [
+        "ecr:GetAuthorizationToken",
+        "ecs:DeregisterTaskDefinition"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "CreateTaggedSecurityGroup",
+      "Effect": "Allow",
+      "Action": "ec2:CreateSecurityGroup",
+      "Resource": "arn:aws:ec2:<region>:<account-id>:security-group/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/app": "iceberg-catalogs"
+        }
+      }
+    },
+    {
+      "Sid": "CreateSecurityGroupInVpc",
+      "Effect": "Allow",
+      "Action": "ec2:CreateSecurityGroup",
+      "Resource": "arn:aws:ec2:<region>:<account-id>:vpc/*"
+    },
+    {
+      "Sid": "TagNewSecurityGroup",
+      "Effect": "Allow",
+      "Action": "ec2:CreateTags",
+      "Resource": "arn:aws:ec2:<region>:<account-id>:security-group/*",
+      "Condition": {
+        "StringEquals": {
+          "ec2:CreateAction": "CreateSecurityGroup",
+          "aws:RequestTag/app": "iceberg-catalogs"
+        }
+      }
+    },
+    {
+      "Sid": "OutboundRules",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:AuthorizeSecurityGroupEgress",
+        "ec2:RevokeSecurityGroupEgress"
+      ],
+      "Resource": "arn:aws:ec2:<region>:<account-id>:security-group/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/app": "iceberg-catalogs"
+        }
+      }
+    },
+    {
+      "Sid": "RolesWithBoundary",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateRole",
+        "iam:PutRolePolicy",
+        "iam:DeleteRolePolicy",
+        "iam:PutRolePermissionsBoundary",
+        "iam:UpdateAssumeRolePolicy"
+      ],
+      "Resource": [
+        "arn:aws:iam::<account-id>:role/iceberg-catalogs-loader",
+        "arn:aws:iam::<account-id>:role/iceberg-catalogs-task-exec"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "iam:PermissionsBoundary": "arn:aws:iam::<account-id>:policy/iceberg-catalogs-boundary"
+        }
+      }
+    },
+    {
+      "Sid": "ReadAndTagRoles",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetRole",
+        "iam:GetRolePolicy",
+        "iam:ListRolePolicies",
+        "iam:ListAttachedRolePolicies",
+        "iam:ListRoleTags",
+        "iam:TagRole"
+      ],
+      "Resource": [
+        "arn:aws:iam::<account-id>:role/iceberg-catalogs-loader",
+        "arn:aws:iam::<account-id>:role/iceberg-catalogs-task-exec"
+      ]
+    },
+    {
+      "Sid": "PassRoles",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": [
+        "arn:aws:iam::<account-id>:role/iceberg-catalogs-loader",
+        "arn:aws:iam::<account-id>:role/iceberg-catalogs-task-exec"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "iam:PassedToService": [
+            "lambda.amazonaws.com",
+            "ecs-tasks.amazonaws.com"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "FirstEcsUse",
+      "Effect": "Allow",
+      "Action": "iam:CreateServiceLinkedRole",
+      "Resource": "arn:aws:iam::<account-id>:role/aws-service-role/ecs.amazonaws.com/*",
+      "Condition": {
+        "StringEquals": {
+          "iam:AWSServiceName": "ecs.amazonaws.com"
+        }
+      }
+    },
+    {
+      "Sid": "NeverChangeSignInAccess",
+      "Effect": "Deny",
+      "Action": [
+        "iam:Add*",
+        "iam:Attach*",
+        "iam:Create*",
+        "iam:Delete*",
+        "iam:Detach*",
+        "iam:Put*",
+        "iam:Remove*",
+        "iam:Set*",
+        "iam:Tag*",
+        "iam:Untag*",
+        "iam:Update*"
+      ],
+      "Resource": [
+        "arn:aws:iam::<account-id>:role/iceberg-catalogs-deploy",
+        "arn:aws:iam::<account-id>:role/iceberg-catalogs-check",
+        "arn:aws:iam::<account-id>:policy/iceberg-catalogs-boundary",
+        "arn:aws:iam::<account-id>:oidc-provider/token.actions.githubusercontent.com"
+      ]
+    },
+    {
+      "Sid": "NeverDropBoundary",
+      "Effect": "Deny",
+      "Action": "iam:DeleteRolePermissionsBoundary",
+      "Resource": "*"
+    },
+    {
+      "Sid": "NeverDeleteBuckets",
+      "Effect": "Deny",
+      "Action": "s3:DeleteBucket",
+      "Resource": [
+        "arn:aws:s3:::<bucket>",
+        "arn:aws:s3:::iceberg-catalogs-state-<ending>"
+      ]
+    },
+    {
+      "Sid": "NeverTouchFiles",
+      "Effect": "Deny",
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject",
+        "s3:DeleteObjectVersion"
+      ],
+      "Resource": "arn:aws:s3:::<bucket>/*"
+    }
+  ]
+}

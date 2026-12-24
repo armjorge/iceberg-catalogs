@@ -1,0 +1,142 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadState",
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": [
+        "arn:aws:s3:::iceberg-catalogs-state-<ending>/iceberg-catalogs/init.tfstate",
+        "arn:aws:s3:::iceberg-catalogs-state-<ending>/iceberg-catalogs/deploy.tfstate"
+      ]
+    },
+    {
+      "Sid": "ReadBucketSettings",
+      "Effect": "Allow",
+      "Action": [
+        "s3:ListBucket",
+        "s3:GetBucket*",
+        "s3:GetEncryptionConfiguration",
+        "s3:GetLifecycleConfiguration",
+        "s3:GetReplicationConfiguration",
+        "s3:GetAccelerateConfiguration",
+        "s3:ListTagsForResource"
+      ],
+      "Resource": [
+        "arn:aws:s3:::<bucket>",
+        "arn:aws:s3:::iceberg-catalogs-state-<ending>"
+      ]
+    },
+    {
+      "Sid": "ReadAppObjects",
+      "Effect": "Allow",
+      "Action": [
+        "sqs:GetQueueAttributes",
+        "sqs:GetQueueUrl",
+        "sqs:ListQueueTags",
+        "lambda:GetFunction",
+        "lambda:GetFunctionConfiguration",
+        "lambda:GetFunctionCodeSigningConfig",
+        "lambda:ListVersionsByFunction",
+        "lambda:ListTags",
+        "lambda:GetPolicy",
+        "ecs:DescribeClusters",
+        "ecs:ListTagsForResource",
+        "ecr:DescribeRepositories",
+        "ecr:DescribeImages",
+        "ecr:ListImages",
+        "ecr:GetLifecyclePolicy",
+        "ecr:GetRepositoryPolicy",
+        "ecr:ListTagsForResource",
+        "sns:GetTopicAttributes",
+        "sns:GetSubscriptionAttributes",
+        "sns:ListSubscriptionsByTopic",
+        "sns:ListTagsForResource",
+        "logs:ListTagsForResource",
+        "cloudwatch:ListTagsForResource",
+        "budgets:ViewBudget",
+        "budgets:ListTagsForResource",
+        "ssm:GetParameter",
+        "ssm:GetParameters",
+        "ssm:ListTagsForResource"
+      ],
+      "Resource": [
+        "arn:aws:sqs:<region>:<account-id>:iceberg-catalogs-*",
+        "arn:aws:lambda:<region>:<account-id>:function:iceberg-catalogs-*",
+        "arn:aws:ecs:<region>:<account-id>:cluster/iceberg-catalogs",
+        "arn:aws:ecs:<region>:<account-id>:task-definition/iceberg-catalogs-loader:*",
+        "arn:aws:ecr:<region>:<account-id>:repository/iceberg-catalogs-*",
+        "arn:aws:sns:<region>:<account-id>:iceberg-catalogs-*",
+        "arn:aws:logs:<region>:<account-id>:log-group:/aws/lambda/iceberg-catalogs-*",
+        "arn:aws:logs:<region>:<account-id>:log-group:/ecs/iceberg-catalogs-*",
+        "arn:aws:cloudwatch:<region>:<account-id>:alarm:iceberg-catalogs-*",
+        "arn:aws:budgets::<account-id>:budget/iceberg-catalogs-*",
+        "arn:aws:ssm:<region>:<account-id>:parameter/iceberg-catalogs/*"
+      ]
+    },
+    {
+      "Sid": "ReadWithoutObjectLimits",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DescribeVpcs",
+        "ec2:DescribeVpcAttribute",
+        "ec2:DescribeSubnets",
+        "ec2:DescribeSecurityGroups",
+        "ec2:DescribeSecurityGroupRules",
+        "ec2:DescribeNetworkInterfaces",
+        "ecs:DescribeTaskDefinition",
+        "logs:DescribeLogGroups",
+        "cloudwatch:DescribeAlarms",
+        "ssm:DescribeParameters",
+        "sts:GetCallerIdentity"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadAccess",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetRole",
+        "iam:GetRolePolicy",
+        "iam:ListRolePolicies",
+        "iam:ListAttachedRolePolicies",
+        "iam:ListRoleTags",
+        "iam:GetPolicy",
+        "iam:GetPolicyVersion",
+        "iam:ListPolicyVersions",
+        "iam:ListPolicyTags",
+        "iam:GetOpenIDConnectProvider",
+        "iam:ListOpenIDConnectProviderTags"
+      ],
+      "Resource": [
+        "arn:aws:iam::<account-id>:role/iceberg-catalogs-*",
+        "arn:aws:iam::<account-id>:policy/iceberg-catalogs-boundary",
+        "arn:aws:iam::<account-id>:oidc-provider/token.actions.githubusercontent.com"
+      ]
+    },
+    {
+      "Sid": "FindSignInProvider",
+      "Effect": "Allow",
+      "Action": "iam:ListOpenIDConnectProviders",
+      "Resource": "*"
+    },
+    {
+      "Sid": "ConfirmCatalog",
+      "Effect": "Allow",
+      "Action": "glue:GetDatabases",
+      "Resource": [
+        "arn:aws:glue:<region>:<account-id>:catalog",
+        "arn:aws:glue:<region>:<account-id>:database/*"
+      ]
+    },
+    {
+      "Sid": "NeverReadFiles",
+      "Effect": "Deny",
+      "Action": [
+        "s3:GetObject",
+        "s3:GetObjectVersion"
+      ],
+      "Resource": "arn:aws:s3:::<bucket>/*"
+    }
+  ]
+}
