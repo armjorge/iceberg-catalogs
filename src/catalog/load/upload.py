@@ -61,6 +61,33 @@ class FileOutcome:
     rows_loaded: int | None = None
 
 
+UNREADABLE_EXCEL = "This file can't be opened as Excel. Open it, save it again as .xlsx, and add it again"
+
+
+def file_opens(path: Path) -> bool:
+    try:
+        if suffix_of(path) not in SUPPORTED:
+            return True
+        list_sheets(path)
+        if suffix_of(path) == ".csv":
+            with path.open("r", encoding="utf-8-sig", newline="") as handle:
+                handle.read(1)
+        return True
+    except Exception:
+        return False
+
+
+def unreadable_outcome(path: Path) -> FileOutcome:
+    return FileOutcome(
+        file_name=path.name,
+        status="rejected",
+        reason=UNREADABLE_EXCEL,
+        fix=UNREADABLE_EXCEL,
+        row_count=0,
+        messages=[f"{path.name}: {UNREADABLE_EXCEL}"],
+    )
+
+
 STORED_FILE_DATE = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
 MONTHS = {
     "jan": 1, "january": 1, "ene": 1, "enero": 1,
@@ -188,6 +215,10 @@ def preview_file(path: Path, rule: DatasetRule, *, leave_out: bool = False) -> F
             messages=[f"{path.name}: not xlsx, xlsb, or csv"],
         )
     suggested = suggest_file_date(path.name)
+    if not file_opens(path):
+        outcome = unreadable_outcome(path)
+        outcome.suggested_date = suggested
+        return outcome
     if rule.schema == "write" and not any(version.columns for version in rule.versions):
         return FileOutcome(
             file_name=path.name,
@@ -200,13 +231,10 @@ def preview_file(path: Path, rule: DatasetRule, *, leave_out: bool = False) -> F
     if rule.schema == "read":
         try:
             sheets = list_sheets(path)
-        except Exception as exc:
-            return FileOutcome(
-                file_name=path.name,
-                status="rejected",
-                reason=str(exc),
-                messages=[f"{path.name}: {exc}"],
-            )
+        except Exception:
+            outcome = unreadable_outcome(path)
+            outcome.suggested_date = suggested
+            return outcome
         sheet_info = [{"sheet": sheet, "row_count": count_sheet_rows(path, sheet)} for sheet in sheets]
         messages = [f"{path.name}: {item['sheet']}, {item['row_count']} rows" for item in sheet_info]
         total = sum(item["row_count"] for item in sheet_info)
@@ -220,17 +248,19 @@ def preview_file(path: Path, rule: DatasetRule, *, leave_out: bool = False) -> F
         )
     try:
         matched = match_path(path, rule)
-    except ReadError as exc:
-        return FileOutcome(
-            file_name=path.name,
-            status="rejected",
-            reason=str(exc),
-            messages=[f"{path.name}: {exc}"],
-        )
+    except Exception:
+        outcome = unreadable_outcome(path)
+        outcome.suggested_date = suggested
+        return outcome
     unused = []
     matching_sheet = None
     if suffix_of(path) != ".csv":
-        present = list_sheets(path)
+        try:
+            present = list_sheets(path)
+        except Exception:
+            outcome = unreadable_outcome(path)
+            outcome.suggested_date = suggested
+            return outcome
         accepted = {name for version in rule.versions for name in version.sheets}
         unused = [name for name in present if name not in accepted]
         if not matched.version:

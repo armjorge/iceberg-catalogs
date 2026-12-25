@@ -52,6 +52,46 @@ def test_initiative_list_and_move_refusal(client: TestClient, tmp_path: Path):
     assert row["initiative"] == "retail"
 
 
+def test_unreadable_file_is_rejected_without_stopping_the_others(client: TestClient, tmp_path: Path):
+    good = _csv(tmp_path / "orders.csv")
+    broken = tmp_path / "broken.xlsx"
+    broken.write_bytes(b"this is not a workbook")
+    with good.open("rb") as first, broken.open("rb") as second:
+        preview = client.post(
+            "/api/preview",
+            headers=TOKEN,
+            data={"dataset": "retail_logistics.orders"},
+            files=[
+                ("files", ("orders.csv", first, "text/csv")),
+                ("files", ("broken.xlsx", second, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")),
+            ],
+        )
+    assert preview.status_code == 200, preview.text
+    results = preview.json()["results"]
+    assert results[0]["status"] == "previewed"
+    assert results[1]["status"] == "rejected"
+    assert results[1]["reason"] == "This file can't be opened as Excel. Open it, save it again as .xlsx, and add it again"
+    with good.open("rb") as first, broken.open("rb") as second:
+        loaded = client.post(
+            "/api/stage-load",
+            headers=TOKEN,
+            data={
+                "dataset": "retail_logistics.orders",
+                "confirm": "true",
+                "payload": '[{"file_date":"2026-12-24 12:00:00"},{"file_date":"2026-12-24 12:00:00"}]',
+            },
+            files=[
+                ("files", ("orders.csv", first, "text/csv")),
+                ("files", ("broken.xlsx", second, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")),
+            ],
+        )
+    assert loaded.status_code == 200, loaded.text
+    loaded_results = loaded.json()["results"]
+    assert loaded_results[0]["status"] == "loaded"
+    assert loaded_results[1]["status"] == "rejected"
+    assert loaded_results[1]["reason"] == "This file can't be opened as Excel. Open it, save it again as .xlsx, and add it again"
+
+
 def test_page_rejects_bad_file_date(client: TestClient, tmp_path: Path):
     sample = _csv(tmp_path / "orders.csv")
     with sample.open("rb") as handle:

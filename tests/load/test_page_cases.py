@@ -8,7 +8,7 @@ from pathlib import Path
 import yaml
 from openpyxl import Workbook
 
-from catalog.load.profile import draft_page_rule
+from catalog.load.profile import draft_page_rule, merge_identical_versions
 from catalog.load.rules import load_rule
 from catalog.load.upload import load_file, preview_file, require_file_date, suggest_file_date
 from catalog.load.write import load_named_table
@@ -78,6 +78,40 @@ def test_empty_nameless_column_is_ignored(tmp_path: Path):
     headers = [item["headers"][0] for item in drafted["draft"]["versions"]["v1"]["columns"] if item["headers"]]
     assert "" not in headers
     assert headers == ["Order ID", "Item code"]
+
+
+def test_draft_skips_empty_headers_and_merges_left_out_versions(tmp_path: Path):
+    plain = _xlsx(tmp_path / "plain.xlsx", ["Order ID", "Item code"], [["1", "001"]], sheet="Returns")
+    empty = _xlsx(tmp_path / "empty-data.xlsx", ["Order ID", "", "Item code"], [["2", "note", "002"]], sheet="Returns")
+    notes = _xlsx(
+        tmp_path / "notes.xlsx",
+        ["Order ID", "Item code"],
+        [["3", "003"]],
+        sheet="Returns",
+        extra=("D2", "beside"),
+    )
+    percent = _xlsx(tmp_path / "percent.xlsx", ["Order ID", "Item code", "%"], [["4", "004", "9"]], sheet="Other")
+    drafted = draft_page_rule([plain, empty, notes, percent], "retail_logistics.returns", "write")
+    draft = drafted["draft"]
+    for version in draft["versions"].values():
+        for column in version["columns"]:
+            assert column["headers"]
+            assert all(str(header).strip() for header in column["headers"])
+    for version in draft["versions"].values():
+        kept = []
+        for column in version["columns"]:
+            headers = column.get("headers") or []
+            if headers == ["%"]:
+                draft["ignored_headers"] = ["%"]
+                continue
+            kept.append(column)
+        version["columns"] = kept
+    merge_identical_versions(draft)
+    assert len(draft["versions"]) == 1
+    sheets = draft["versions"]["v1"]["sheets"]
+    assert "Returns" in sheets
+    assert "Other" in sheets
+    assert draft["ignored_headers"] == ["%"]
 
 
 def test_notes_outside_table_must_be_left_out(rules_root: Path, local_settings: Path, tmp_path: Path):

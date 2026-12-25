@@ -48,7 +48,7 @@ from catalog.load.write import (
     read_storage,
 )
 from catalog.load.initiatives import add_database, load_initiatives, save_initiatives
-from catalog.load.profile import draft_page_rule
+from catalog.load.profile import draft_page_rule, merge_identical_versions
 from catalog.app.warehouse import connect_motherduck, setup_sql, table_query
 
 HIDDEN_TABLES = {"files", "catalog_docs", "sheet_info"}
@@ -177,10 +177,15 @@ def preview_uploads(dataset: str, paths: list[Path], leave_out: list[bool] | Non
     rule = load_rule(folder, dataset)
     database, table = split_dataset(dataset)
     flags = leave_out or [False] * len(paths)
-    results = [
-        _outcome_dict(preview_file(path, rule, leave_out=bool(flags[index] if index < len(flags) else False)))
-        for index, path in enumerate(paths)
-    ]
+    results = []
+    for index, path in enumerate(paths):
+        try:
+            outcome = preview_file(path, rule, leave_out=bool(flags[index] if index < len(flags) else False))
+        except Exception:
+            from catalog.load.upload import unreadable_outcome
+
+            outcome = unreadable_outcome(path)
+        results.append(_outcome_dict(outcome))
     stored = read_storage(rule)[0] if rule.schema == "read" else table
     needs_columns = rule.schema == "write" and not any(version.columns for version in rule.versions)
     return {
@@ -220,15 +225,20 @@ def load_uploads(dataset: str, items: list[dict], *, confirm: bool) -> dict:
                 }
             )
             continue
-        outcome = load_file(
-            path,
-            rule,
-            file_date,
-            yes=bool(item.get("yes")),
-            source_url=item.get("source_url") or "",
-            notes=item.get("notes") or "",
-            leave_out=bool(item.get("leave_out")),
-        )
+        try:
+            outcome = load_file(
+                path,
+                rule,
+                file_date,
+                yes=bool(item.get("yes")),
+                source_url=item.get("source_url") or "",
+                notes=item.get("notes") or "",
+                leave_out=bool(item.get("leave_out")),
+            )
+        except Exception:
+            from catalog.load.upload import unreadable_outcome
+
+            outcome = unreadable_outcome(path)
         results.append(_outcome_dict(outcome))
     stored = read_storage(rule)[0] if rule.schema == "read" else split_dataset(dataset)[1]
     return {
@@ -277,6 +287,8 @@ def save_dataset_rule(dataset: str, draft: dict, *, confirm: bool, replace: bool
         add_database(folder, initiative_of(db), db)
     draft = dict(draft)
     draft["dataset"] = dataset
+    if str(draft.get("schema") or "") == "write":
+        draft = merge_identical_versions(draft)
     if str(draft.get("schema") or "") == "read" and not draft.get("stored_table"):
         draft["stored_table"] = table
         draft["stored_info"] = f"{table}_sheet_info"
@@ -300,6 +312,8 @@ def save_rule_document(dataset: str, document: dict, *, confirm: bool) -> dict:
     folder = rules_folder()
     document = dict(document)
     document["dataset"] = dataset
+    if str(document.get("schema") or "") == "write":
+        document = merge_identical_versions(document)
     _require_named_columns(document)
     saved = save_rule(folder, dataset, document)
     return {"saved": str(saved), "rule": load_rule_document(folder, dataset)}

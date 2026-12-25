@@ -119,12 +119,8 @@ def _sheet_layout(path: Path, sheet: str) -> tuple[int, list[str], list[bool]]:
 
 
 def _kept_headers(path: Path, sheet: str) -> tuple[int, list[str]]:
-    header_row, headers, data_flags = _sheet_layout(path, sheet)
-    kept = []
-    for col, header in enumerate(headers):
-        if header.strip() == "" and (col >= len(data_flags) or not data_flags[col]):
-            continue
-        kept.append(header)
+    header_row, headers, _data_flags = _sheet_layout(path, sheet)
+    kept = [header for header in headers if header.strip()]
     return header_row, kept
 
 
@@ -207,9 +203,34 @@ def draft_page_rule(paths: list[Path], dataset: str, schema: str) -> dict:
         "dataset": dataset,
         "schema": "write",
         "ignore_case_and_trim": True,
+        "ignored_headers": [],
         "versions": versions,
     }
-    return {"draft": draft, "compare": compare}
+    return {"draft": merge_identical_versions(draft), "compare": compare}
+
+
+def merge_identical_versions(draft: dict) -> dict:
+    versions = draft.get("versions") or {}
+    merged: list[dict] = []
+    for version in versions.values():
+        key = (
+            int(version.get("header_row") or 1),
+            tuple(
+                tuple(str(header).strip() for header in (column.get("headers") or []) if str(header).strip())
+                for column in (version.get("columns") or [])
+            ),
+        )
+        found = next((item for item in merged if item["key"] == key), None)
+        if found is None:
+            body = dict(version)
+            body["sheets"] = list(version.get("sheets") or [])
+            merged.append({"key": key, "version": body})
+            continue
+        for sheet in version.get("sheets") or []:
+            if sheet not in found["version"]["sheets"]:
+                found["version"]["sheets"].append(sheet)
+    draft["versions"] = {f"v{index}": item["version"] for index, item in enumerate(merged, start=1)}
+    return draft
 
 
 def save_draft(folder: Path, dataset: str, draft: dict) -> Path:

@@ -616,12 +616,13 @@ function draftSummary(drafted) {
   const versions = Object.entries(draft.versions || {}).map(([id, version]) => `
     <div class="card"><h3>${esc(id)}</h3>
       <p>Sheet ${esc((version.sheets || []).join(", "))} · header row ${esc(version.header_row)}</p>
-      <table><thead><tr><th>Column</th><th>Header</th></tr></thead>
-      <tbody>${(version.columns || []).map((column, index) => `<tr><td>${column.needs_name || !column.name ? "<span class='needs'>Needs a name</span> " : ""}<input data-draft-version="${esc(id)}" data-draft-col="${index}" value="${esc(column.name || "")}"></td><td>${esc((column.headers || []).join(", "))}</td></tr>`).join("")}</tbody></table>
+      <table><thead><tr><th>Column</th><th>Header</th><th></th></tr></thead>
+      <tbody>${(version.columns || []).map((column, index) => `<tr><td>${column.needs_name || !column.name ? "<span class='needs'>Needs a name</span> " : ""}<input data-draft-version="${esc(id)}" data-draft-col="${index}" value="${esc(column.name || "")}"></td><td>${esc((column.headers || []).join(", "))}</td><td><button data-leave-draft="${esc(id)}" data-leave-col="${index}">Leave out</button></td></tr>`).join("")}</tbody></table>
     </div>`).join("");
   const table = compare.length ? `<div class="card"><h3>Sample headers</h3><table><thead><tr><th>File</th><th>Sheet</th><th>Headers</th></tr></thead>
     <tbody>${compare.map((row) => `<tr><td>${esc(row.file)}</td><td>${esc(row.sheet)}</td><td>${esc((row.headers || []).join(", "))}</td></tr>`).join("")}</tbody></table></div>` : "<p>No sample file. You can add columns by hand or from a sample later.</p>";
-  return table + versions;
+  const leftOut = (draft.ignored_headers || []).length ? `<p>Left out: ${esc((draft.ignored_headers || []).join(", "))}</p>` : "";
+  return table + leftOut + versions;
 }
 
 async function draftNew() {
@@ -640,6 +641,41 @@ async function draftNew() {
   bindDraftNames();
 }
 
+function mergeDraftVersions(rule) {
+  const merged = [];
+  Object.values(rule.versions || {}).forEach((version) => {
+    const key = JSON.stringify([
+      Number(version.header_row || 1),
+      (version.columns || []).map((column) => (column.headers || []).map((header) => String(header).trim()).filter(Boolean)),
+    ]);
+    const found = merged.find((item) => item.key === key);
+    if (!found) {
+      merged.push({ key, version: { ...version, sheets: [...(version.sheets || [])] } });
+      return;
+    }
+    (version.sheets || []).forEach((sheet) => {
+      if (!found.version.sheets.includes(sheet)) found.version.sheets.push(sheet);
+    });
+  });
+  rule.versions = {};
+  merged.forEach((item, index) => { rule.versions["v" + (index + 1)] = item.version; });
+}
+
+function leaveOutDraftColumn(versionId, index) {
+  const rule = state.rule;
+  const version = rule.versions[versionId];
+  const column = version.columns[Number(index)];
+  rule.ignored_headers = rule.ignored_headers || [];
+  (column.headers || []).forEach((header) => {
+    if (header && !rule.ignored_headers.includes(header)) rule.ignored_headers.push(header);
+  });
+  version.columns.splice(Number(index), 1);
+  mergeDraftVersions(rule);
+  if (state.newDraft) state.newDraft.draft = rule;
+  $("draft-view").innerHTML = draftSummary({ draft: rule, compare: state.compare || [] });
+  bindDraftNames();
+}
+
 function bindDraftNames() {
   $("draft-view").querySelectorAll("[data-draft-col]").forEach((el) => {
     el.onchange = () => {
@@ -648,6 +684,9 @@ function bindDraftNames() {
       column.name = el.value.trim();
       column.needs_name = !column.name;
     };
+  });
+  $("draft-view").querySelectorAll("[data-leave-draft]").forEach((el) => {
+    el.onclick = (event) => withButton(event.target, () => leaveOutDraftColumn(el.dataset.leaveDraft, el.dataset.leaveCol)).catch(() => {});
   });
 }
 
