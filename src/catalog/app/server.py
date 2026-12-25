@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 import os
 import secrets
+import shutil
 import tempfile
+import time
 import webbrowser
 from pathlib import Path
 
@@ -37,6 +39,7 @@ def web_root() -> Path:
 def create_app(token: str | None = None) -> FastAPI:
     global TOKEN
     TOKEN = token or os.environ.get("CATALOG_APP_TOKEN") or secrets.token_urlsafe(32)
+    cleanup_old_upload_folders()
     app = FastAPI(title="Iceberg catalog", docs_url=None, redoc_url=None)
     root = web_root()
     if root.is_dir():
@@ -93,9 +96,15 @@ def create_app(token: str | None = None) -> FastAPI:
     async def api_preview(dataset: str = Form(...), files: list[UploadFile] = File(...), leave_out: str = Form("[]")):
         import json
 
-        paths = await _store_uploads(files)
-        flags = json.loads(leave_out or "[]")
-        return _call(lambda: api.preview_uploads(dataset, paths, flags))
+        folder, paths = await _store_uploads(files)
+        try:
+            try:
+                flags = json.loads(leave_out or "[]")
+            except json.JSONDecodeError:
+                return JSONResponse({"error": "leave_out must be a JSON list"}, status_code=400)
+            return _call(lambda: api.preview_uploads(dataset, paths, flags))
+        finally:
+            _delete_upload_folder(folder)
 
     @app.get("/api/suggest-date")
     def api_suggest_date(name: str):
@@ -114,8 +123,13 @@ def create_app(token: str | None = None) -> FastAPI:
         schema_mode: str = Form(...),
         files: list[UploadFile] = File(default=[]),
     ):
-        paths = await _store_uploads(files) if files else []
-        return _call(lambda: api.draft_many(paths, dataset, schema_mode))
+        folder, paths = (None, [])
+        if files:
+            folder, paths = await _store_uploads(files)
+        try:
+            return _call(lambda: api.draft_many(paths, dataset, schema_mode))
+        finally:
+            _delete_upload_folder(folder)
 
     @app.post("/api/dataset")
     async def api_save_dataset(request: Request):
@@ -187,14 +201,23 @@ def create_app(token: str | None = None) -> FastAPI:
     async def api_test_rule(dataset: str, file: UploadFile = File(...), rule: str = Form("")):
         import json
 
-        paths = await _store_uploads([file])
-        document = json.loads(rule) if rule else None
-        return _call(lambda: api.test_rule_file(dataset, paths[0], document))
+        folder, paths = await _store_uploads([file])
+        try:
+            try:
+                document = json.loads(rule) if rule else None
+            except json.JSONDecodeError:
+                return JSONResponse({"error": "the rule must be JSON"}, status_code=400)
+            return _call(lambda: api.test_rule_file(dataset, paths[0], document))
+        finally:
+            _delete_upload_folder(folder)
 
     @app.post("/api/inspect")
     async def api_inspect(file: UploadFile = File(...)):
-        paths = await _store_uploads([file])
-        return _call(lambda: api.inspect_read_file(paths[0]))
+        folder, paths = await _store_uploads([file])
+        try:
+            return _call(lambda: api.inspect_read_file(paths[0]))
+        finally:
+            _delete_upload_folder(folder)
 
     @app.post("/api/markdown")
     async def api_markdown(request: Request):
@@ -257,22 +280,28 @@ def create_app(token: str | None = None) -> FastAPI:
     ):
         import json
 
-        paths = await _store_uploads(files)
-        items_meta = json.loads(payload)
-        items = []
-        for index, path in enumerate(paths):
-            meta = items_meta[index] if index < len(items_meta) else {}
-            items.append(
-                {
-                    "path": str(path),
-                    "file_date": meta.get("file_date") or "",
-                    "source_url": meta.get("source_url") or "",
-                    "notes": meta.get("notes") or "",
-                    "yes": bool(meta.get("yes")),
-                    "leave_out": bool(meta.get("leave_out")),
-                }
-            )
-        return _call(lambda: api.load_uploads(dataset, items, confirm=confirm.lower() in {"1", "true", "yes"}))
+        folder, paths = await _store_uploads(files)
+        try:
+            try:
+                items_meta = json.loads(payload)
+            except json.JSONDecodeError:
+                return JSONResponse({"error": "payload must be a JSON list"}, status_code=400)
+            items = []
+            for index, path in enumerate(paths):
+                meta = items_meta[index] if index < len(items_meta) else {}
+                items.append(
+                    {
+                        "path": str(path),
+                        "file_date": meta.get("file_date") or "",
+                        "source_url": meta.get("source_url") or "",
+                        "notes": meta.get("notes") or "",
+                        "yes": bool(meta.get("yes")),
+                        "leave_out": bool(meta.get("leave_out")),
+                    }
+                )
+            return _call(lambda: api.load_uploads(dataset, items, confirm=confirm.lower() in {"1", "true", "yes"}))
+        finally:
+            _delete_upload_folder(folder)
 
     return app
 
@@ -288,15 +317,36 @@ def _call(fn):
         return JSONResponse({"error": str(exc)}, status_code=400)
 
 
-async def _store_uploads(files: list[UploadFile]) -> list[Path]:
+async def _store_uploads(files: list[UploadFile]) -> tuple[Path, list[Path]]:
     folder = Path(tempfile.mkdtemp(prefix="catalog-app-upload-"))
     saved = []
-    for item in files:
-        name = Path(item.filename or "upload.bin").name
-        target = folder / name
-        target.write_bytes(await item.read())
-        saved.append(target)
-    return saved
+    try:
+        for item in files:
+            name = Path(item.filename or "upload.bin").name
+            target = folder / name
+            target.write_bytes(await item.read())
+            saved.append(target)
+        return folder, saved
+    except Exception:
+        _delete_upload_folder(folder)
+        raise
+
+
+def _delete_upload_folder(folder: Path | None) -> None:
+    if folder is None:
+        return
+    shutil.rmtree(folder, ignore_errors=True)
+
+
+def cleanup_old_upload_folders(max_age_seconds: int = 86400) -> None:
+    root = Path(tempfile.gettempdir())
+    cutoff = time.time() - max_age_seconds
+    for path in root.glob("catalog-app-upload-*"):
+        try:
+            if path.is_dir() and path.stat().st_mtime < cutoff:
+                shutil.rmtree(path, ignore_errors=True)
+        except OSError:
+            continue
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -309,6 +359,7 @@ def main(argv: list[str] | None = None) -> int:
         resolve_rules_folder(args.rules)
     elif read_rules_folder() is None:
         pass
+    cleanup_old_upload_folders()
     token = secrets.token_urlsafe(32)
     app = create_app(token)
     url = f"http://127.0.0.1:{args.port}/?token={token}"

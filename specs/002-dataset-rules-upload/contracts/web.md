@@ -30,10 +30,30 @@ Descriptions and tags, table, Connect a warehouse.
 - Upload always shows the initiative, database, and table that receive
   the files
 - Files are checked automatically after they are added
+- After a load, files with status loaded or already_loaded leave the
+  list. Failed files stay, with their date, URL, notes, and reason.
+  The Upload result stays visible until new files are added or the
+  dataset changes
+- Each file row has Remove, and the list has Clear all. Both are
+  disabled while a load is running. After a removal, the remaining
+  files are checked again
+- Changing the dataset while files are in the list asks
+  "Keep these N files for <new dataset>?" with Keep files and Clear
+  list. The Catalog Upload button does the same. The old Upload result
+  is cleared when the dataset changes
+- Choosing the same file again after removing it works, because the
+  file input is reset after each selection
+- The load button says "Load 1 file" or "Load N files". The
+  confirmation lists the file names and the target dataset
 - File dates use a date and time picker and are stored as
   `YYYY-MM-DD HH:MM:SS`
 - Preview and check write nothing
-- Load happens one file at a time, after a confirm, with "Load N files"
+- The server copies each checked or loaded file into a temporary
+  catalog-app-upload-* folder and deletes that folder when the request
+  ends, including on errors. When the app starts, leftover
+  catalog-app-upload-* folders older than one day are deleted. The
+  user's original files are never touched
+- Load happens one file at a time, after a confirm
 - A file uploaded to one initiative never appears in another. Loads
   after a rename still write to the original folder.
 - One bad file does not stop the others

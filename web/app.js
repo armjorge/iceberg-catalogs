@@ -322,7 +322,7 @@ function renderCatalog() {
     el.onclick = () => openTable(el.dataset.open);
   });
   $("screen-catalog").querySelectorAll("[data-upload]").forEach((el) => {
-    el.onclick = () => { state.dataset = el.dataset.upload; setScreen("upload"); renderUpload(); };
+    el.onclick = () => openUpload(el.dataset.upload).catch((err) => showBanner(err.message));
   });
 }
 
@@ -397,10 +397,11 @@ function renderUpload() {
   const options = datasetChoices().map((name) => `<option value="${esc(name)}" ${name === state.dataset ? "selected" : ""}>${esc(name)}</option>`).join("");
   const files = state.uploadFiles.map((file, index) => `
     <tr>
-      <td>${esc(file.name)}</td>
-      <td><input type="datetime-local" step="1" data-date="${index}" value="${esc(toPicker(file.fileDate))}"></td>
-      <td><input data-url="${index}" value="${esc(file.sourceUrl || "")}"></td>
-      <td><input data-notes="${index}" value="${esc(file.notes || "")}"></td>
+      <td>${esc(file.name)}${file.reason ? `<br><span class="bad">${esc(file.reason)}</span>` : ""}</td>
+      <td><input type="datetime-local" step="1" data-date="${index}" value="${esc(toPicker(file.fileDate))}" ${state.loadBusy ? "disabled" : ""}></td>
+      <td><input data-url="${index}" value="${esc(file.sourceUrl || "")}" ${state.loadBusy ? "disabled" : ""}></td>
+      <td><input data-notes="${index}" value="${esc(file.notes || "")}" ${state.loadBusy ? "disabled" : ""}></td>
+      <td><button data-remove="${index}" ${state.loadBusy ? "disabled" : ""}>Remove</button></td>
     </tr>`).join("");
   const previewItems = (state.preview && state.preview.results || []);
   const preview = previewItems.map((item, index) => `
@@ -435,10 +436,11 @@ function renderUpload() {
     </tr>`).join("");
   const why = loadWhy();
   const n = state.uploadFiles.length;
+  const loadLabel = UploadState.loadButtonLabel(n);
   $("screen-upload").innerHTML = `
     <h1>Upload</h1>
     <p>Initiative <strong>${esc(dest.initiative || "—")}</strong> · database <strong>${esc(dest.database || "—")}</strong> · table <strong>${esc(dest.table || "—")}</strong></p>
-    <label>Dataset <select id="upload-dataset"><option value="">Choose a dataset</option>${options}</select></label>
+    <label>Dataset <select id="upload-dataset" ${state.loadBusy ? "disabled" : ""}><option value="">Choose a dataset</option>${options}</select></label>
     <div class="drop" id="drop">Drop files here, or click to choose (xlsx, xlsb, csv)</div>
     <input id="file-input" type="file" multiple hidden>
     <div class="row">
@@ -446,10 +448,12 @@ function renderUpload() {
       <input id="other-date" type="datetime-local" step="1">
       <button id="apply-all">Use for all files</button>
     </div>
-    <div class="card"><table><thead><tr><th>File</th><th>File date</th><th>Source URL (optional)</th><th>Notes (optional)</th></tr></thead><tbody>${files}</tbody></table></div>
+    <div class="card"><table><thead><tr><th>File</th><th>File date</th><th>Source URL (optional)</th><th>Notes (optional)</th><th></th></tr></thead><tbody>${files}</tbody></table>
+      <button id="clear-files" ${!n || state.loadBusy ? "disabled" : ""}>Clear all</button>
+    </div>
     <div class="row">
       <button id="preview-files">Check again</button>
-      <button class="primary" id="confirm-load" ${why ? "disabled" : ""}>Load ${n} files</button>
+      <button class="primary" id="confirm-load" ${why ? "disabled" : ""}>${esc(loadLabel)}</button>
       <span class="muted" id="load-why">${esc(why)}</span>
     </div>
     <div id="check-status" class="muted">${state.preview ? "" : (n ? "Checking files..." : "")}</div>
@@ -463,8 +467,16 @@ function renderUpload() {
   drop.ondragover = (event) => { event.preventDefault(); drop.classList.add("over"); };
   drop.ondragleave = () => drop.classList.remove("over");
   drop.ondrop = (event) => { event.preventDefault(); drop.classList.remove("over"); addFiles(event.dataTransfer.files); };
-  input.onchange = () => addFiles(input.files);
-  $("upload-dataset").onchange = (event) => { state.dataset = event.target.value; state.preview = null; renderUpload(); if (state.uploadFiles.length) previewFiles(); };
+  input.onchange = () => {
+    const chosen = Array.from(input.files || []);
+    input.value = "";
+    addFiles(chosen);
+  };
+  $("upload-dataset").onchange = (event) => changeUploadDataset(event.target.value).catch((err) => showBanner(err.message));
+  $("screen-upload").querySelectorAll("[data-remove]").forEach((el) => {
+    el.onclick = () => removeUploadFile(Number(el.dataset.remove)).catch((err) => showBanner(err.message));
+  });
+  if ($("clear-files")) $("clear-files").onclick = () => clearUploadFiles().catch((err) => showBanner(err.message));
   $("apply-all").onclick = () => {
     const value = fromPicker($("other-date").value) || nowStamp();
     state.uploadFiles.forEach((file) => file.fileDate = value);
@@ -499,10 +511,66 @@ async function addFiles(fileList) {
   for (const file of fileList) {
     let suggested = nowStamp();
     try { suggested = (await api("/api/suggest-date?name=" + encodeURIComponent(file.name))).file_date; } catch (err) { suggested = nowStamp(); }
-    state.uploadFiles.push({ file, name: file.name, fileDate: suggested, sourceUrl: "", notes: "", leaveOut: false });
+    state.uploadFiles.push({ file, name: file.name, fileDate: suggested, sourceUrl: "", notes: "", leaveOut: false, reason: "" });
   }
   state.preview = null;
   state.loadResult = null;
+  renderUpload();
+}
+
+async function openUpload(dataset) {
+  await changeUploadDataset(dataset);
+  setScreen("upload");
+  renderUpload();
+}
+
+async function changeUploadDataset(next) {
+  next = next || "";
+  if (next === state.dataset) {
+    state.dataset = next;
+    return;
+  }
+  if (state.uploadFiles.length) {
+    const keep = await askKeepFiles(state.uploadFiles.length, next || "the chosen dataset");
+    if (!keep) {
+      state.uploadFiles = [];
+      state.preview = null;
+    } else {
+      state.preview = null;
+    }
+  }
+  state.dataset = next;
+  state.loadResult = null;
+  renderUpload();
+}
+
+function askKeepFiles(count, dataset) {
+  const box = $("keep-files");
+  $("keep-files-text").textContent = UploadState.keepFilesQuestion(count, dataset);
+  box.classList.remove("hidden");
+  return new Promise((resolve) => {
+    const finish = (keep) => {
+      box.classList.add("hidden");
+      $("keep-files-keep").onclick = null;
+      $("keep-files-clear").onclick = null;
+      resolve(keep);
+    };
+    $("keep-files-keep").onclick = () => finish(true);
+    $("keep-files-clear").onclick = () => finish(false);
+  });
+}
+
+async function removeUploadFile(index) {
+  if (state.loadBusy) return;
+  state.uploadFiles.splice(index, 1);
+  state.preview = null;
+  renderUpload();
+}
+
+async function clearUploadFiles() {
+  if (state.loadBusy) return;
+  state.uploadFiles = [];
+  state.preview = null;
   renderUpload();
 }
 
@@ -563,17 +631,19 @@ function paintLoadProgress(index, name, step, started) {
 
 async function confirmLoad() {
   if (state.loadBusy || loadWhy()) return;
-  if (!window.confirm("Load these files into " + state.dataset + "?")) return;
+  const names = state.uploadFiles.map((item) => item.name);
+  if (!window.confirm(UploadState.loadConfirmMessage(state.dataset, names))) return;
+  const loading = state.uploadFiles.slice();
   state.loadBusy = true;
   state.loadResult = [];
   const started = Date.now();
   renderUpload();
   const timer = setInterval(() => {
-    const current = state.uploadFiles[state.loadResult.length] || state.uploadFiles[state.uploadFiles.length - 1];
-    if (current) paintLoadProgress(Math.min(state.loadResult.length, state.uploadFiles.length - 1), current.name, "loading", started);
+    const current = loading[state.loadResult.length] || loading[loading.length - 1];
+    if (current) paintLoadProgress(Math.min(state.loadResult.length, loading.length - 1), current.name, "loading", started);
   }, 500);
-  for (let index = 0; index < state.uploadFiles.length; index += 1) {
-    const item = state.uploadFiles[index];
+  for (let index = 0; index < loading.length; index += 1) {
+    const item = loading[index];
     paintLoadProgress(index, item.name, "sending", started);
     const body = new FormData();
     body.append("dataset", state.dataset);
@@ -592,10 +662,13 @@ async function confirmLoad() {
     } catch (err) {
       state.loadResult.push({ file_name: item.name, status: "rejected", reason: err.message, fix: "Fix the date, the rule, or the file, then check again" });
     }
+    item.reason = state.loadResult[state.loadResult.length - 1].reason || "";
     renderUpload();
     paintLoadProgress(index, item.name, state.loadResult[state.loadResult.length - 1].status || "done", started);
   }
   clearInterval(timer);
+  state.uploadFiles = UploadState.keptFilesAfterLoad(loading, state.loadResult);
+  state.preview = null;
   state.loadBusy = false;
   renderUpload();
   refreshCatalog().catch((err) => showBanner(err.message));
