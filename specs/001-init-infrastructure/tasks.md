@@ -274,11 +274,11 @@ Placeholders in IAM JSON (`<account-id>`, `<bucket>`, `<ending>`, `<region>`, `<
 
 **Purpose**: Finish the automated suite and template review. Still no live AWS.
 
-- [ ] T108 Run the full automated quickstart suite in `specs/001-init-infrastructure/quickstart.md`: `pytest`, `terraform fmt -check -recursive infra/terraform`, and `terraform validate` / `terraform test` for init and deploy, with no AWS login
-- [ ] T109 [P] Confirm `specs/001-init-infrastructure/contracts/iam-roles.md` policies in `infra/terraform/init/policies/` and `infra/terraform/deploy/policies/` still match the contract byte-for-byte aside from run-time placeholders
-- [ ] T110 [P] Confirm later-step objects listed in `specs/001-init-infrastructure/contracts/inventory-step1.md` are ignored by check and not created by deploy
-- [ ] T111 [P] Confirm a pending alert email is reported in `data-model.md` `CheckReport` pending notes and is not treated as missing or different
-- [ ] T112 Confirm `templates/live-repo/settings.yml`, `infra/terraform/`, `src/catalog/`, and `.github/workflows/test.yml` contain no account numbers, emails, or private repo ids
+- [X] T108 Run the full automated quickstart suite in `specs/001-init-infrastructure/quickstart.md`: `pytest`, `terraform fmt -check -recursive infra/terraform`, and `terraform validate` / `terraform test` for init and deploy, with no AWS login
+- [X] T109 [P] Confirm `specs/001-init-infrastructure/contracts/iam-roles.md` policies in `infra/terraform/init/policies/` and `infra/terraform/deploy/policies/` still match the contract byte-for-byte aside from run-time placeholders
+- [X] T110 [P] Confirm later-step objects listed in `specs/001-init-infrastructure/contracts/inventory-step1.md` are ignored by check and not created by deploy
+- [X] T111 [P] Confirm a pending alert email is reported in `data-model.md` `CheckReport` pending notes and is not treated as missing or different
+- [X] T112 Confirm `templates/live-repo/settings.yml`, `infra/terraform/`, `src/catalog/`, and `.github/workflows/test.yml` contain no account numbers, emails, or private repo ids
 
 **Checkpoint**: Automated work is complete. The next phase touches the real AWS account and must not start without operator yes
 
