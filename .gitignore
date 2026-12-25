@@ -6,6 +6,7 @@ venv/
 dist/
 *.egg-info/
 .pytest_cache/
+.cache/
 
 # Terraform
 .terraform/

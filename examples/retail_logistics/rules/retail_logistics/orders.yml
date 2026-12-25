@@ -1,0 +1,45 @@
+dataset: retail_logistics.orders
+schema: write
+ignore_case_and_trim: true
+versions:
+  v1:
+    sheets:
+      - Orders
+    header_row: 1
+    columns:
+      - name: order_id
+        headers:
+          - Order ID
+          - order_id
+        optional: false
+      - name: item_code
+        headers:
+          - Item code
+          - ITEM CODE
+        optional: false
+      - name: units
+        headers:
+          - UNITS JAN
+          - UNITS_JAN
+        optional: true
+  v2:
+    sheets:
+      - Orders
+    header_row: 1
+    columns:
+      - name: order_id
+        headers:
+          - Order ID
+        optional: false
+      - name: item_code
+        headers:
+          - Item code
+        optional: false
+      - name: units
+        headers:
+          - UNITS_JAN
+        optional: true
+      - name: store
+        headers:
+          - Store
+        optional: false

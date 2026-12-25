@@ -7,6 +7,8 @@ import argparse
 from catalog.check.run import run_check
 from catalog.deploy.run import run_deploy
 from catalog.init.run import run_init
+from catalog.load.profile import run_profile
+from catalog.load.upload import run_upload
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -29,6 +31,19 @@ def build_parser() -> argparse.ArgumentParser:
     deploy.add_argument("--settings")
     deploy.add_argument("--report", help="The report `catalog check` just wrote. Deploy updates it")
     deploy.add_argument("--json", action="store_true")
+    upload = sub.add_parser("upload", help="Preview or load files with a dataset rule")
+    upload.add_argument("path")
+    upload.add_argument("--dataset", required=True)
+    upload.add_argument("--file-date")
+    upload.add_argument("--rules")
+    upload.add_argument("--preview", action="store_true")
+    upload.add_argument("--yes", action="store_true")
+    profile = sub.add_parser("profile", help="Draft a dataset rule from one file")
+    profile.add_argument("path")
+    profile.add_argument("--dataset", required=True)
+    profile.add_argument("--rules")
+    profile.add_argument("--schema", choices=["write", "read"])
+    profile.add_argument("--yes", action="store_true")
     return parser
 
 
@@ -41,6 +56,10 @@ def main(argv: list[str] | None = None) -> int:
         return run_check(args)
     if args.command == "deploy":
         return run_deploy(args)
+    if args.command == "upload":
+        return run_upload(args)
+    if args.command == "profile":
+        return run_profile(args)
     parser.print_help()
     return 1
 
