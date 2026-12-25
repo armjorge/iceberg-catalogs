@@ -7,7 +7,8 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from catalog.load.write import is_missing_table, load_named_table
+from catalog.load.rules import load_rule
+from catalog.load.write import is_missing_table, load_named_table, record_files_row
 
 
 def _csv(path: Path) -> Path:
@@ -116,3 +117,102 @@ def test_load_without_confirm_writes_nothing(client: TestClient, tmp_path: Path)
         created = False
         assert is_missing_table(exc)
     assert created is False
+
+
+def _load_csv(
+    client: TestClient,
+    tmp_path: Path,
+    name: str,
+    dataset: str,
+    rows: list[list[str]] | None = None,
+    headers: list[str] | None = None,
+) -> None:
+    sample = tmp_path / name
+    with sample.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(headers or ["Order ID", "Item code", "UNITS JAN"])
+        writer.writerows(rows or [["1001", "001", "4"], ["1002", "002", "1"]])
+    with sample.open("rb") as handle:
+        loaded = client.post(
+            "/api/stage-load",
+            headers={"X-Catalog-Token": "test-token"},
+            data={"dataset": dataset, "confirm": "true", "payload": '[{"file_date":"now"}]'},
+            files=[("files", (name, handle, "text/csv"))],
+        )
+    assert loaded.status_code == 200, loaded.text
+    assert loaded.json()["results"][0]["status"] == "loaded"
+
+
+def test_catalog_uses_snapshot_counts_and_table_files(client: TestClient, tmp_path: Path, rules_root: Path):
+    _load_csv(client, tmp_path, "orders.csv", "retail_logistics.orders")
+    _load_csv(
+        client,
+        tmp_path,
+        "other.csv",
+        "other_sample.orders",
+        rows=[["1001", "001"], ["1002", "002"]],
+        headers=["Order ID", "Item code"],
+    )
+    record_files_row(
+        load_rule(rules_root, "retail_logistics.orders"),
+        "other-table.csv",
+        "2026-01-01 00:00:00",
+        "deadbeef",
+        "other-file-id",
+        "",
+        "",
+    )
+    listing = client.get("/api/catalog", headers={"X-Catalog-Token": "test-token"})
+    assert listing.status_code == 200, listing.text
+    rows = {item["dataset"]: item for item in listing.json()["tables"]}
+    assert rows["retail_logistics.orders"]["row_count"] == 2
+    assert rows["retail_logistics.orders"]["last_file"] == "orders.csv"
+    detail = client.get("/api/table/retail_logistics.orders", headers={"X-Catalog-Token": "test-token"})
+    assert detail.status_code == 200, detail.text
+    body = detail.json()
+    assert body["row_count"] == 2
+    names = {item["file_name"] for item in body["files"]}
+    assert names == {"orders.csv"}
+    assert "other-table.csv" not in names
+    assert "other.csv" not in names
+
+
+def test_one_table_error_stays_on_its_row(client: TestClient, tmp_path: Path, monkeypatch):
+    _load_csv(client, tmp_path, "orders.csv", "retail_logistics.orders")
+    _load_csv(
+        client,
+        tmp_path,
+        "other.csv",
+        "other_sample.orders",
+        rows=[["1001", "001"], ["1002", "002"]],
+        headers=["Order ID", "Item code"],
+    )
+    original = load_named_table
+
+    def wrapped(database: str, table: str):
+        if database == "other_sample" and table == "orders":
+            raise RuntimeError("glue timeout")
+        return original(database, table)
+
+    monkeypatch.setattr("catalog.app.api.load_named_table", wrapped)
+    listing = client.get("/api/catalog", headers={"X-Catalog-Token": "test-token"})
+    assert listing.status_code == 200, listing.text
+    rows = {item["dataset"]: item for item in listing.json()["tables"]}
+    assert rows["other_sample.orders"]["error"] == "glue timeout"
+    assert rows["retail_logistics.orders"]["row_count"] == 2
+    assert not rows["retail_logistics.orders"]["error"]
+
+
+def test_xss_cell_is_escaped_in_the_page(client: TestClient, tmp_path: Path):
+    payload = "<img src=x onerror=alert(1)>"
+    _load_csv(client, tmp_path, "xss.csv", "retail_logistics.orders", [["1001", payload, "4"]])
+    detail = client.get("/api/table/retail_logistics.orders", headers={"X-Catalog-Token": "test-token"})
+    assert detail.status_code == 200
+    assert any(row.get("item_code") == payload for row in detail.json()["rows"])
+    script = client.get("/static/app.js")
+    assert script.status_code == 200
+    source = script.text
+    assert "function esc(" in source
+    assert "esc(row[name]" in source
+    assert "${row[name]" not in source
+    assert payload not in source

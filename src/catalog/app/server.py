@@ -100,9 +100,9 @@ def create_app(token: str | None = None) -> FastAPI:
         return _call(lambda: api.load_uploads(payload["dataset"], payload.get("files") or [], confirm=bool(payload.get("confirm"))))
 
     @app.post("/api/draft")
-    async def api_draft(dataset: str = Form(...), schema: str = Form(...), file: UploadFile = File(...)):
+    async def api_draft(dataset: str = Form(...), schema_mode: str = Form(...), file: UploadFile = File(...)):
         paths = await _store_uploads([file])
-        return _call(lambda: api.draft_dataset(paths[0], dataset, schema))
+        return _call(lambda: api.draft_dataset(paths[0], dataset, schema_mode))
 
     @app.post("/api/dataset")
     async def api_save_dataset(request: Request):

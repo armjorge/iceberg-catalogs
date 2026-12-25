@@ -69,6 +69,7 @@ def moto_aws(moto_server: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
     settings = tmp_path / "settings.json"
     settings.write_text(json.dumps({"bucket_name": "iceberg-catalogs-testhash"}) + "\n", encoding="utf-8")
     monkeypatch.setenv("CATALOG_SETTINGS_PATH", str(settings))
+    monkeypatch.chdir(tmp_path)
     write_mod._CATALOG = None
     write_mod._PROPS = None
     client = boto3.client(
@@ -105,6 +106,7 @@ def test_schema_on_write_upload_against_moto_s3_and_glue(
     keys = [item["Key"] for item in objects.get("Contents") or []]
     assert any(key.startswith("warehouse/retail/retail_logistics/orders/") for key in keys)
     assert any(key.startswith("originals/retail/retail_logistics/orders/") for key in keys)
+    assert not (Path(__file__).resolve().parents[2] / "s3:").exists()
 
 
 def test_schema_on_read_upload_against_moto_s3_and_glue(
@@ -127,6 +129,7 @@ def test_schema_on_read_upload_against_moto_s3_and_glue(
     assert table.location().startswith("s3://")
     assert table.scan().to_arrow().num_rows == 2
     assert "2 rows" in text
+    assert not (Path(__file__).resolve().parents[2] / "s3:").exists()
 
 
 def test_table_files_hold_one_hundred_thousand_rows(

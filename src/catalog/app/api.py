@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from catalog.app.github_save import GitHubSaveError, preview_save, save_to_github
@@ -12,7 +13,6 @@ from catalog.docs.store import DocsError, load_description, save_description
 from catalog.docs.tags import (
     all_known_tags,
     delete_tag,
-    filter_tables,
     rename_tag,
     set_database_tags,
     set_table_tags,
@@ -25,7 +25,6 @@ from catalog.load.profile import ProfileError, draft_from_file, save_draft
 from catalog.load.read import (
     count_sheet_rows,
     iter_raw_rows,
-    iter_sheet_rows,
     list_sheets,
     suffix_of,
 )
@@ -35,13 +34,12 @@ from catalog.load.rules import (
     list_rule_datasets,
     load_rule,
     load_rule_document,
-    rule_path,
     save_rule,
     split_dataset,
 )
 from catalog.load.settings import read_rules_folder, save_rules_folder
 from catalog.load.upload import load_file, login_error, parse_file_date, preview_file
-from catalog.load.write import catalog, is_missing_table, load_named_table
+from catalog.load.write import _snapshot_props, catalog, is_missing_table, load_named_table
 
 HIDDEN_TABLES = {"files", "catalog_docs", "sheet_info"}
 
@@ -92,31 +90,23 @@ def remember_rules(folder: str) -> dict:
 def catalog_list(initiative: str | None = None, search: str = "", tags: list[str] | None = None, mode: str = "all") -> dict:
     folder = rules_folder()
     rows = _dataset_rows(folder)
-    if initiative and initiative != "all":
-        rows = [row for row in rows if row["initiative"] == initiative]
-    if search:
-        needle = search.casefold()
-        rows = [
-            row
-            for row in rows
-            if needle in row["dataset"].casefold()
-            or needle in row["database"].casefold()
-            or needle in row["table"].casefold()
-            or needle in (row.get("description") or "").casefold()
-        ]
-    rows = filter_tables(rows, tags or [], mode)
-    initiatives = sorted({row["initiative"] for row in _dataset_rows(folder)})
-    databases = []
+    initiatives = sorted({row["initiative"] for row in rows})
     grouped: dict[str, dict] = {}
     for row in rows:
-        grouped.setdefault(row["database"], {"database": row["database"], "initiative": row["initiative"], "tags": row["database_tags"], "tables": []})
+        grouped.setdefault(
+            row["database"],
+            {"database": row["database"], "initiative": row["initiative"], "tags": row["database_tags"], "tables": []},
+        )
         grouped[row["database"]]["tables"].append(row)
-    databases = list(grouped.values())
     return {
         "initiatives": initiatives,
-        "databases": databases,
+        "databases": list(grouped.values()),
         "tables": rows,
         "tags": all_known_tags(folder),
+        "initiative": initiative,
+        "search": search,
+        "selected_tags": tags or [],
+        "mode": mode,
     }
 
 
@@ -135,22 +125,23 @@ def table_detail(dataset: str) -> dict:
     rows: list[dict] = []
     files: list[dict] = []
     row_count = 0
+    file_ids: set[str] = set()
+    error = None
     try:
         loaded = load_named_table(database, stored_table)
         columns = [field.name for field in loaded.schema().fields]
         scanned = loaded.scan(limit=50).to_arrow().to_pylist()
         rows = [{key: "" if value is None else str(value) for key, value in item.items()} for item in scanned]
-        row_count = loaded.scan().to_arrow().num_rows
+        row_count = _snapshot_row_count(loaded)
+        file_ids = _snapshot_file_ids(loaded)
     except Exception as exc:
         if not is_missing_table(exc):
-            raise
+            error = str(exc)
     try:
-        files_table = load_named_table(database, "files")
-        files = files_table.scan().to_arrow().to_pylist()
-        files = [{key: "" if value is None else str(value) for key, value in item.items()} for item in files]
+        files = _files_for_ids(database, file_ids)
     except Exception as exc:
         if not is_missing_table(exc):
-            raise
+            error = error or str(exc)
     description = load_description(folder, dataset)
     return {
         "dataset": dataset,
@@ -164,6 +155,7 @@ def table_detail(dataset: str) -> dict:
         "files": files,
         "description": description,
         "tags": table_tags(folder, database, table),
+        "error": error,
     }
 
 
@@ -241,8 +233,6 @@ def save_rule_document(dataset: str, document: dict, *, confirm: bool) -> dict:
 def test_rule_file(dataset: str, path: Path, document: dict | None = None) -> dict:
     folder = rules_folder()
     if document:
-        temp = folder / ".catalog-app-test-rule.yml"
-        # Match against the in-memory document by saving nothing: load through a temp rule.
         from catalog.load.rules import DatasetRule, LayoutVersion, RuleColumn
 
         versions = []
@@ -270,7 +260,6 @@ def test_rule_file(dataset: str, path: Path, document: dict | None = None) -> di
             ignore_case_and_trim=True if document.get("ignore_case_and_trim") is None else bool(document.get("ignore_case_and_trim")),
             versions=versions,
         )
-        _ = temp
     else:
         rule = load_rule(folder, dataset)
     if rule.schema == "read":
@@ -393,55 +382,172 @@ def _dataset_rows(folder: Path) -> list[dict]:
         try:
             rule = load_rule(folder, dataset)
             schema = rule.schema
-        except RuleError:
+        except RuleError as exc:
             schema = None
+            found[dataset] = _empty_row(folder, dataset, schema, error=str(exc))
+            continue
         stored = "sheet_rows" if schema == "read" else table
-        has_table = _table_exists(database, stored)
         description = load_description(folder, dataset)
         found[dataset] = {
             "dataset": dataset,
             "database": database,
             "table": table,
+            "stored_table": stored,
             "initiative": initiative_of(database),
             "schema": schema,
-            "has_table": has_table,
-            "row_count": _row_count(database, stored) if has_table else 0,
-            "last_file": _last_file(database, stored) if has_table else "",
+            "has_table": False,
+            "row_count": 0,
+            "last_file": "",
             "description": description.get("markdown") or "",
             "database_tags": description.get("database_tags") or [],
             "tags": table_tags(folder, database, table),
+            "error": None,
         }
-    try:
-        for namespace in catalog().list_namespaces():
-            database = namespace[0] if isinstance(namespace, tuple) else str(namespace)
-            for ident in catalog().list_tables(database):
-                table = ident[-1] if isinstance(ident, tuple) else str(ident).split(".")[-1]
-                if table in HIDDEN_TABLES:
-                    continue
-                dataset = f"{database}.{table if table != 'sheet_rows' else _read_dataset_name(folder, database, table)}"
-                if dataset in found:
-                    found[dataset]["has_table"] = True
-                    found[dataset]["row_count"] = _row_count(database, table)
-                    found[dataset]["last_file"] = _last_file(database, table)
-                    continue
-                if table == "sheet_rows":
-                    dataset = f"{database}.sheet_rows"
-                found[dataset] = {
-                    "dataset": dataset,
-                    "database": database,
-                    "table": table,
-                    "initiative": initiative_of(database),
-                    "schema": "read" if table == "sheet_rows" else "write",
-                    "has_table": True,
-                    "row_count": _row_count(database, table),
-                    "last_file": _last_file(database, table),
-                    "description": "",
-                    "database_tags": [],
-                    "tags": table_tags(folder, database, table),
-                }
-    except Exception:
-        pass
+    glue_tables = _list_glue_tables()
+    for database, table in glue_tables:
+        dataset = f"{database}.{table if table != 'sheet_rows' else _read_dataset_name(folder, database, table)}"
+        if table == "sheet_rows" and dataset not in found:
+            dataset = f"{database}.sheet_rows"
+        if dataset not in found:
+            found[dataset] = {
+                "dataset": dataset,
+                "database": database,
+                "table": table,
+                "stored_table": table,
+                "initiative": initiative_of(database),
+                "schema": "read" if table == "sheet_rows" else "write",
+                "has_table": True,
+                "row_count": 0,
+                "last_file": "",
+                "description": "",
+                "database_tags": [],
+                "tags": table_tags(folder, database, table),
+                "error": None,
+            }
+        else:
+            found[dataset]["has_table"] = True
+            found[dataset]["stored_table"] = table if table == "sheet_rows" or found[dataset]["schema"] != "read" else "sheet_rows"
+    _fill_table_stats(found)
+    for row in found.values():
+        row.pop("stored_table", None)
     return sorted(found.values(), key=lambda item: item["dataset"])
+
+
+def _empty_row(folder: Path, dataset: str, schema: str | None, error: str | None = None) -> dict:
+    database, table = split_dataset(dataset)
+    description = load_description(folder, dataset)
+    return {
+        "dataset": dataset,
+        "database": database,
+        "table": table,
+        "stored_table": table,
+        "initiative": initiative_of(database),
+        "schema": schema,
+        "has_table": False,
+        "row_count": 0,
+        "last_file": "",
+        "description": description.get("markdown") or "",
+        "database_tags": description.get("database_tags") or [],
+        "tags": table_tags(folder, database, table),
+        "error": error,
+    }
+
+
+def _list_glue_tables() -> list[tuple[str, str]]:
+    found: list[tuple[str, str]] = []
+    for namespace in catalog().list_namespaces():
+        database = namespace[0] if isinstance(namespace, tuple) else str(namespace)
+        for ident in catalog().list_tables(database):
+            table = ident[-1] if isinstance(ident, tuple) else str(ident).split(".")[-1]
+            if table in HIDDEN_TABLES:
+                continue
+            found.append((database, table))
+    return found
+
+
+def _fill_table_stats(found: dict[str, dict]) -> None:
+    catalog()
+    databases = sorted({row["database"] for row in found.values()})
+    files_by_db: dict[str, list[dict] | Exception] = {}
+
+    def load_files(database: str):
+        try:
+            return database, _scan_files_table(database)
+        except Exception as exc:
+            return database, exc
+
+    def load_table(dataset: str, database: str, stored: str):
+        try:
+            loaded = load_named_table(database, stored)
+            return dataset, {
+                "has_table": True,
+                "row_count": _snapshot_row_count(loaded),
+                "file_ids": _snapshot_file_ids(loaded),
+                "error": None,
+            }
+        except Exception as exc:
+            if is_missing_table(exc):
+                return dataset, {"has_table": False, "row_count": 0, "file_ids": set(), "error": None}
+            return dataset, {"has_table": False, "row_count": 0, "file_ids": set(), "error": str(exc)}
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        file_futures = [pool.submit(load_files, database) for database in databases]
+        table_futures = [
+            pool.submit(load_table, row["dataset"], row["database"], row.get("stored_table") or row["table"])
+            for row in found.values()
+        ]
+        for future in file_futures:
+            database, payload = future.result()
+            files_by_db[database] = payload
+        for future in table_futures:
+            dataset, payload = future.result()
+            row = found[dataset]
+            row["has_table"] = payload["has_table"]
+            row["row_count"] = payload["row_count"]
+            row["error"] = payload["error"]
+            files = files_by_db.get(row["database"])
+            if isinstance(files, Exception):
+                if not is_missing_table(files):
+                    row["error"] = row["error"] or str(files)
+                row["last_file"] = ""
+            else:
+                row["last_file"] = _last_file_name(files or [], payload["file_ids"])
+
+
+def _scan_files_table(database: str) -> list[dict]:
+    rows = load_named_table(database, "files").scan().to_arrow().to_pylist()
+    return [{key: "" if value is None else str(value) for key, value in item.items()} for item in rows]
+
+
+def _files_for_ids(database: str, file_ids: set[str]) -> list[dict]:
+    if not file_ids:
+        return []
+    return [row for row in _scan_files_table(database) if row.get("file_id") in file_ids]
+
+
+def _last_file_name(files: list[dict], file_ids: set[str]) -> str:
+    matched = [row for row in files if row.get("file_id") in file_ids]
+    if not matched:
+        return ""
+    latest = max(matched, key=lambda item: str(item.get("file_date") or ""))
+    return str(latest.get("file_name") or "")
+
+
+def _snapshot_row_count(table) -> int:
+    snapshot = table.current_snapshot()
+    if snapshot is None or snapshot.summary is None:
+        return 0
+    value = snapshot.summary.get("total-records")
+    if value is None:
+        value = snapshot.summary.additional_properties.get("total-records") if hasattr(snapshot.summary, "additional_properties") else None
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _snapshot_file_ids(table) -> set[str]:
+    return {props["file_id"] for props in _snapshot_props(table) if props.get("file_id")}
 
 
 def _read_dataset_name(folder: Path, database: str, table: str) -> str:
@@ -456,31 +562,3 @@ def _read_dataset_name(folder: Path, database: str, table: str) -> str:
         if rule.schema == "read":
             return name
     return table
-
-
-def _table_exists(database: str, table: str) -> bool:
-    try:
-        load_named_table(database, table)
-        return True
-    except Exception as exc:
-        if is_missing_table(exc):
-            return False
-        return False
-
-
-def _row_count(database: str, table: str) -> int:
-    try:
-        return load_named_table(database, table).scan().to_arrow().num_rows
-    except Exception:
-        return 0
-
-
-def _last_file(database: str, table: str) -> str:
-    try:
-        rows = load_named_table(database, table).scan().to_arrow().to_pylist()
-    except Exception:
-        return ""
-    if not rows:
-        return ""
-    latest = max(rows, key=lambda item: str(item.get("loaded_at") or item.get("file_date") or ""))
-    return str(latest.get("file_name") or "")
