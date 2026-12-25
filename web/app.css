@@ -33,6 +33,7 @@ aside h2 { margin: 0 0 12px; font-size: 15px; }
 body { overflow-x: hidden; }
 main { padding: 24px 28px 48px; min-width: 0; overflow-x: hidden; }
 h1 { margin: 0 0 6px; font-size: 28px; }
+.initiative-section { margin: 24px 0 8px; }
 .muted { color: var(--muted); }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .spread { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; flex-wrap: wrap; }

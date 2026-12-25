@@ -258,16 +258,19 @@ function needsColumns(row) {
 }
 
 function renderCatalog() {
-  const title = state.initiative === "all" ? "All initiatives" : state.initiative;
   const tags = (state.catalog.tags || []).map((tag) => `<button class="tag ${state.selectedTags.includes(tag) ? "on" : ""}" data-tag="${esc(tag)}">${esc(tag)}</button>`).join("");
-  const grouped = {};
+  const byInitiative = {};
   visibleTables().forEach((row) => {
-    grouped[row.database] = grouped[row.database] || { database: row.database, initiative: row.initiative, tags: row.database_tags || [], tables: [] };
+    const initiative = row.initiative || "";
+    byInitiative[initiative] = byInitiative[initiative] || {};
+    const grouped = byInitiative[initiative];
+    grouped[row.database] = grouped[row.database] || { database: row.database, initiative, tags: row.database_tags || [], tables: [] };
     grouped[row.database].tables.push(row);
   });
-  const cards = Object.values(grouped).map((group) => `
+  const sections = Object.keys(byInitiative).sort().map((initiative) => {
+    const cards = Object.values(byInitiative[initiative]).map((group) => `
     <div class="card">
-      <div class="spread"><h2>${esc(group.database)}</h2><div>${(group.tags || []).map((tag) => `<span class="tag">${esc(tag)}</span>`).join("")}</div></div>
+      <div class="spread"><h2>Database: ${esc(group.database)}</h2><div>${(group.tags || []).map((tag) => `<span class="tag">${esc(tag)}</span>`).join("")}</div></div>
       <table>
         <thead><tr><th>Table</th><th>Schema</th><th>Description</th><th>Row count</th><th>Latest file date</th><th></th></tr></thead>
         <tbody>${group.tables.map((row) => `
@@ -280,11 +283,12 @@ function renderCatalog() {
             <td><button class="link" data-upload="${esc(row.dataset)}">Upload</button></td>
           </tr>`).join("")}</tbody>
       </table>
-    </div>`).join("") || "<p>No tables yet.</p>";
+    </div>`).join("");
+    return `<section class="initiative-section"><h1>${esc(initiative)}</h1>${cards}</section>`;
+  }).join("") || "<p>No tables yet.</p>";
   $("screen-catalog").innerHTML = `
     <div class="spread">
       <div>
-        <h1>${esc(title)}</h1>
         <p class="muted">Initiatives, databases and tables from the saved list and the catalog.</p>
       </div>
       <div class="row">
@@ -298,7 +302,7 @@ function renderCatalog() {
       <label><input type="radio" name="mode" value="all" ${state.tagMode === "all" ? "checked" : ""}> all</label>
       <label><input type="radio" name="mode" value="any" ${state.tagMode === "any" ? "checked" : ""}> any</label>
     </div>
-    ${cards}`;
+    ${sections}`;
   $("search").oninput = (event) => {
     state.search = event.target.value;
     const pos = event.target.selectionStart;
@@ -341,7 +345,8 @@ async function openTable(dataset) {
     </tr>`).join("");
   $("screen-table").innerHTML = `
     <h1>${esc(dataset)}</h1>
-    <p>${schemaBadge(detail.schema)} ${esc(detail.row_count)} rows · ${esc(detail.initiative)} · ${esc(detail.database)}.${esc(detail.stored_table || detail.table)}</p>
+    <p>${schemaBadge(detail.schema)} ${esc(detail.row_count)} rows</p>
+    <p>Initiative <strong>${esc(detail.initiative)}</strong> · Database <strong>${esc(detail.database)}</strong> · Table <strong>${esc(detail.table)}</strong></p>
     ${detail.error ? `<p class="bad">${esc(detail.error)}</p>` : ""}
     <div class="row"><button class="primary" id="copy-query">Copy query</button><button id="back-catalog">Back to catalog</button></div>
     <div class="card"><h3>Columns</h3><p>${(detail.columns || []).map((name) => esc(name)).join(", ")}</p></div>

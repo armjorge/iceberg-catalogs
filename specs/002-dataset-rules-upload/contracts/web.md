@@ -23,9 +23,18 @@ Descriptions and tags, table, Connect a warehouse.
   the name. Each initiative except All initiatives has a Rename
   button. Rename changes only the name, keeps the S3 folder, and
   refreshes the list, the catalog, and the New dataset choices while
-  keeping that initiative selected. An empty name, a name already in
-  use, or a name that breaks the current naming rules is rejected next
-  to the field. Save to GitHub includes the rename.
+  keeping that initiative selected. After a rename, catalog titles
+  show the new name without reloading the page. An empty name, a name
+  already in use, or a name that breaks the current naming rules is
+  rejected next to the field. Save to GitHub includes the rename.
+- The catalog shows one section per initiative, with the initiative
+  name as the main title and one card per database labeled
+  "Database: <name>". All initiatives shows every initiative that has
+  visible tables. One selected initiative shows only that one. Search
+  and tags keep working. The table page labels Initiative, Database,
+  and Table. A schema-on-read table saved under its own name shows
+  its real row count and latest file date. The old sheet_rows case
+  still works.
 - New dataset starts empty and validates names next to each field
 - Upload always shows the initiative, database, and table that receive
   the files

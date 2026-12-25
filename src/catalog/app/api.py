@@ -533,7 +533,6 @@ def _dataset_rows(folder: Path) -> list[dict]:
             }
         else:
             found[dataset]["has_table"] = True
-            found[dataset]["stored_table"] = table if table == "sheet_rows" or found[dataset]["schema"] != "read" else "sheet_rows"
     _fill_table_stats(found)
     for row in found.values():
         row.pop("stored_table", None)
