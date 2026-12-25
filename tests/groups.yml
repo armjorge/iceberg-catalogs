@@ -163,7 +163,9 @@ groups:
   web:
     paths:
       - web
+      - src/catalog/app
       - src/catalog/load
+      - src/catalog/docs
       - tests/web
       - tests/groups.yml
     tests:

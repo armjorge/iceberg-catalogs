@@ -78,27 +78,31 @@ cannot write to another dataset.
 
 ### User Story 3 - Private web page (Priority: P3)
 
-A person signs in privately and uses the catalog, upload, schema,
-descriptions, and tags from a browser. The page uses the P1 and P2
-load and rule logic. It does not keep a second copy of that logic.
+A person uses the catalog, upload, schema, descriptions, and tags from
+a browser. The page runs locally first, on the operator computer, with
+the current `aws login` session and the saved rules folder. The online
+version comes later. The page uses the P1 and P2 load and rule logic.
+It does not keep a second copy of that logic.
 
 **Why this priority**: Computer and inbox loads work first. The page
-is another way to do the same work.
+is another way to do the same work. The local page comes before the
+online page.
 
-**Independent Test**: Sign in, upload a synthetic file to one
-initiative, and confirm it never appears in another. Confirm schema,
+**Independent Test**: Start the local page, upload a synthetic file to
+one initiative, and confirm it never appears in another. Confirm schema,
 descriptions, and tags can be edited from the page.
 
 **Acceptance Scenarios**:
 
-1. **Given** a private sign-in, **When** the person uploads a file to
-   one initiative, **Then** that file never appears in another
-   initiative.
-2. **Given** the Schema, Descriptions, and Catalog pages, **When** the
+1. **Given** the local page and a current `aws login`, **When** the
+   person uploads a file to one initiative, **Then** that file never
+   appears in another initiative.
+2. **Given** the Schema, Descriptions, and Catalog screens, **When** the
    person edits a rule, a description, or tags, **Then** the change is
-   saved to the private project with its history.
-3. **Given** a dataset, **When** the person opens Schema, **Then** the
-   page shows that dataset's upload address.
+   saved in the private rules folder, and Save to GitHub opens a pull
+   request with history.
+3. **Given** a dataset, **When** the person opens Upload, **Then** the
+   page always shows the initiative and dataset that receive the files.
 
 ---
 
@@ -257,13 +261,23 @@ that the Fivetran role cannot write outside its prefix.
   across initiatives. Tags MUST NOT grant or remove access. Renaming or
   deleting a tag MUST update every table that uses it after showing how
   many there are.
-- **FR-038**: The web page MUST require private sign-in and MUST cover
-  catalog, upload, schema, descriptions, and tags. Upload MUST show
-  which initiative receives the files. A file uploaded to one
+- **FR-038**: The web page MUST run locally first, started by
+  `catalog-app` on `127.0.0.1`, using the current `aws login` session
+  and the saved rules folder. If the login has expired or the rules
+  folder is missing, the page MUST say so and show the exact fix. The
+  page MUST accept requests only from its own origin, checking the Host
+  header and a random token for each run. It MUST cover catalog,
+  upload, schema, descriptions, and tags. Upload MUST show which
+  initiative and dataset receive the files. A file uploaded to one
   initiative MUST never appear in another. The page MUST reuse the P1
   and P2 load and rule logic, with no second copy of that logic. Rule
-  and description changes MUST be saved to the private project with
-  their history. Large page uploads MUST go to storage in parts.
+  and description changes MUST stay in the private rules folder. Save
+  to GitHub MUST show the changes, then open a pull request from a new
+  branch based on `origin/main`, without touching the current branch
+  and without pushing to `main` or merging. Publish descriptions MUST
+  be a separate confirmed action. The online page, with private
+  sign-in, comes later. Large online uploads MUST go to storage in
+  parts.
 - **FR-039**: Fivetran connect MUST be optional. The person MUST paste
   the External ID, receive the values to paste in Fivetran, choose
   initiative, schema name, and tags, and after the first sync the app
@@ -351,8 +365,8 @@ that the Fivetran role cannot write outside its prefix.
 - **SC-010**: A person new to a dataset can tell what one row means and
   what to watch out for from the description alone, without opening a
   file.
-- **SC-011**: A file uploaded on the page to one initiative appears in
-  0 other initiatives.
+- **SC-011**: A file uploaded on the local page to one initiative
+  appears in 0 other initiatives. The online page is a later step.
 - **SC-012**: After Fivetran connect, one small source appears in the
   catalog and its row count matches the source.
 - **SC-013**: A change outside the setup group finishes

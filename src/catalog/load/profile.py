@@ -81,6 +81,15 @@ def draft_rule(path: Path, dataset: str, schema: str) -> dict:
     return draft
 
 
+def draft_from_file(path: Path, dataset: str, schema: str) -> dict:
+    return draft_rule(path, dataset, schema)
+
+
+def save_draft(folder: Path, dataset: str, draft: dict) -> Path:
+    split_dataset(dataset)
+    return save_rule(folder, dataset, draft)
+
+
 def run_profile(args) -> int:
     path = Path(args.path)
     if not path.is_file():
@@ -101,7 +110,7 @@ def run_profile(args) -> int:
         except RuleError:
             schema = "read"
     try:
-        draft = draft_rule(path, args.dataset, schema)
+        draft = draft_from_file(path, args.dataset, schema)
     except ProfileError as exc:
         print(str(exc))
         return 1
@@ -115,7 +124,6 @@ def run_profile(args) -> int:
     if not confirmed:
         print("the draft was not saved")
         return 1
-    split_dataset(args.dataset)
-    saved = save_rule(folder, args.dataset, draft)
+    saved = save_draft(folder, args.dataset, draft)
     print(f"saved {saved}")
     return 0

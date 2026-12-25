@@ -327,15 +327,23 @@ def _commit_parquet(table, paths: list[str], fingerprint: str, file_id: str, nam
     table.append(empty, snapshot_properties=props)
 
 
-def record_files_row(rule: DatasetRule, file_name: str, file_date: str, fingerprint: str, file_id: str) -> None:
+def record_files_row(
+    rule: DatasetRule,
+    file_name: str,
+    file_date: str,
+    fingerprint: str,
+    file_id: str,
+    source_url: str = "",
+    notes: str = "",
+) -> None:
     files = ensure_files_table(rule)
     files.append(
         pa.table(
             {
                 "file_name": [file_name],
                 "file_date": [file_date],
-                "source_url": [""],
-                "notes": [""],
+                "source_url": [source_url],
+                "notes": [notes],
                 "fingerprint": [fingerprint],
                 "file_id": [file_id],
             }
@@ -352,6 +360,8 @@ def write_chunks_then_commit(
     file_id: str,
     fingerprint: str,
     version_id: str | None = None,
+    source_url: str = "",
+    notes: str = "",
 ) -> int:
     loaded_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     table = ensure_table(rule)
@@ -376,7 +386,7 @@ def write_chunks_then_commit(
         written += len(pending)
     _commit_parquet(table, parquet_paths, fingerprint, file_id, names)
     try:
-        record_files_row(rule, file_name, file_date, fingerprint, file_id)
+        record_files_row(rule, file_name, file_date, fingerprint, file_id, source_url, notes)
     except Exception as exc:
         print(f"{file_name}: files table failed ({exc})")
     return written
@@ -389,6 +399,8 @@ def write_schema_read(
     file_id: str,
     fingerprint: str,
     sheet_payloads: list[tuple[str, list[tuple[int, dict[str, object]]], list[str], list[int]]],
+    source_url: str = "",
+    notes: str = "",
 ) -> int:
     loaded_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     table = ensure_table(rule)
@@ -454,7 +466,7 @@ def write_schema_read(
         info_path = _write_parquet(info, info_rows, info_names)
         info.add_files([info_path], snapshot_properties={"fingerprint": fingerprint, "file_id": file_id})
     try:
-        record_files_row(rule, path.name, file_date, fingerprint, file_id)
+        record_files_row(rule, path.name, file_date, fingerprint, file_id, source_url, notes)
     except Exception as exc:
         print(f"{path.name}: files table failed ({exc})")
     return written

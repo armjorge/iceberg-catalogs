@@ -15,6 +15,8 @@
 - `web`
 - `fivetran`
 
+The `web` group includes `src/catalog/app/`.
+
 A group’s paths include the shared code it uses, so a rules change
 also runs the load tests.
 

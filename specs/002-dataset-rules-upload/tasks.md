@@ -107,7 +107,7 @@ While implementing, run only the current task’s tests, then `scripts/test_chan
 ### Tests for User Story 2
 
 - [ ] T014 [P] [US2] Inbox, large-file, schema-on-read, condition, and cleanup tests in `tests/load/test_inbox.py` and `tests/load/test_read.py`
-- [ ] T015 [P] [US2] Description and tag tests in `tests/docs/test_docs.py` and `tests/docs/test_tags.py`
+- [X] T015 [P] [US2] Description and tag tests in `tests/docs/test_docs.py` and `tests/docs/test_tags.py`
 
 ### Implementation for User Story 2
 
@@ -117,7 +117,7 @@ While implementing, run only the current task’s tests, then `scripts/test_chan
 - [X] T042 [US2] Add `catalog profile <file> --dataset <database.table> --rules <folder>` in `src/catalog/cli.py` so the draft is saved only after a yes, with a test in `tests/load/test_schema_read.py`
 - [X] T043 [US2] Make `--preview` for schema on read show each sheet and its row count without AWS, with a test in `tests/load/test_schema_read.py`
 - [ ] T019 [US2] Add per-dataset upload addresses and upload-only permissions in `infra/terraform/deploy/`
-- [ ] T020 [US2] Implement descriptions and tags in `src/catalog/docs/` for `data-model.md` `DescriptionAndTags` description, data dictionary, and tags
+- [X] T020 [US2] Implement descriptions and tags in `src/catalog/docs/` for `data-model.md` `DescriptionAndTags` description, data dictionary, and tags. Save them in `descriptions/<database>/` of the private rules folder
 - [ ] T021 [US2] Remove old table versions after 30 days in `src/catalog/load/cleanup.py` for `data-model.md` `TableVersion` current snapshot and older snapshots, keeping row counts the same and never removing originals
 
 **Checkpoint**: P2 inbox, docs, and tags work without the page
@@ -126,20 +126,21 @@ While implementing, run only the current task’s tests, then `scripts/test_chan
 
 ## Phase 5: User Story 3 - Private web page (Priority: P3)
 
-**Goal**: A private serverless page for catalog, upload, schema, descriptions, and tags.
+**Goal**: A local page first, for catalog, upload, schema, descriptions, and tags. The online page comes later.
 
-**Independent Test**: Sign in, upload a synthetic file to one initiative, and confirm it never appears in another. Confirm schema, descriptions, and tags can be edited from the page.
+**Independent Test**: Start `catalog-app`, upload a synthetic file to one initiative, and confirm it never appears in another. Confirm schema, descriptions, and tags can be edited from the page.
 
 ### Tests for User Story 3
 
-- [ ] T022 [P] [US3] Page tests in `tests/web/test_web.py` against `specs/002-dataset-rules-upload/contracts/web.md`
+- [X] T022 [P] [US3] Page tests in `tests/web/test_web.py` against `specs/002-dataset-rules-upload/contracts/web.md`
 
 ### Implementation for User Story 3
 
-- [ ] T023 [US3] Add the cheapest serverless page in `infra/terraform/deploy/web.tf`: private S3 + CloudFront, HTTP API, Lambda, Cognito, and one Secrets Manager secret for the GitHub App writer
-- [ ] T024 [US3] Implement the static page in `web/` and the page API so upload calls `src/catalog/load/` and large uploads go to S3 in parts
+- [X] T049 [US3] Add the `catalog-app` command in `pyproject.toml`, with code in `src/catalog/app/`. Start on `127.0.0.1` only, open the browser, and use the current `aws login` session and the saved rules folder. Check the Host header and a random token for each run
+- [X] T024 [US3] Implement the static page in `web/` and the local page API in `src/catalog/app/` so upload calls `src/catalog/load/`. Keep API functions separate from the server
+- [ ] T023 [US3] Later: add the cheapest serverless page in `infra/terraform/deploy/web.tf`: private S3 + CloudFront, HTTP API, Lambda, Cognito, and one Secrets Manager secret for the GitHub App writer. Large online uploads go to S3 in parts
 
-**Checkpoint**: P3 page reuses P1 and P2 load logic
+**Checkpoint**: The local page reuses P1 and P2 load logic. The online page is later
 
 ---
 

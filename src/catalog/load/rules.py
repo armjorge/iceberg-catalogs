@@ -94,3 +94,22 @@ def save_rule(folder: Path, dataset: str, raw: dict) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
     return path
+
+
+def load_rule_document(folder: Path, dataset: str) -> dict:
+    if not folder.is_dir():
+        raise RuleError(f"the rules folder was not found; expected {folder}")
+    path = rule_path(folder, dataset)
+    if not path.is_file():
+        raise RuleError(f"the rule was not found; expected {path}")
+    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+
+
+def list_rule_datasets(folder: Path) -> list[str]:
+    rules = folder / "rules"
+    if not rules.is_dir():
+        return []
+    found: list[str] = []
+    for path in sorted(rules.glob("*/*.yml")):
+        found.append(f"{path.parent.name}.{path.stem}")
+    return found
