@@ -13,7 +13,9 @@ See [cli-init.md](./contracts/cli-init.md),
 ## Prerequisites
 
 - Python 3.12
-- Terraform 1.15.0 or later
+- Terraform 1.15.0 or later. Use 1.17.3, the version in every workflow,
+  for the commands below: `terraform validate` fails in 1.15.0 because the
+  state bucket name is only given at run time
 - No AWS login required for the automated suite
 - No Docker required on the computer for these tests
 - Only for the optional live check: AWS CLI 2.32.0 or later, and the

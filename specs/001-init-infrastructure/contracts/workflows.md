@@ -35,6 +35,9 @@ Steps:
    to one comment that is updated on each run.
 7. Upload `check-report.json` as a GitHub Actions artifact.
 
+On `differs` or `blocked` the job is red. Steps 6 and 7 still run,
+because that is when people need the report.
+
 An agent starts check with the GitHub API `workflow_dispatch` endpoint
 and reads the artifact. No AWS access is required.
 
@@ -42,13 +45,24 @@ and reads the artifact. No AWS access is required.
 
 | What the plan shows | Meaning | Report field | Deploy |
 | --- | --- | --- | --- |
-| In `resource_drift`, and the object still exists | Someone changed it outside GitHub | `differs` | Stops |
+| In `resource_drift`, and the plan would change the same setting back | Someone changed it outside GitHub | `differs` | Stops |
+| A setting of an object was deleted, and the object still exists | Someone changed it outside GitHub | `differs` | Stops |
+| Would be created, but it already exists in AWS | Deploy did not create it | `differs` | Stops |
+| The ECR repository exists, but the state has no record of it | An earlier deploy stopped after creating it for the image | `changes` | Adds it to the state |
 | Not in AWS | It was never created, or was deleted outside GitHub | `missing` | Creates it |
 | In `resource_changes`, not in `resource_drift` | The release or a setting in this pull request changes it | `changes` | Applies it |
 | Deletes or replaces a bucket | Files could be lost | `blockers` | Stops |
 
 Values that AWS fills in by itself, and a pending alert email, are not
 differences. A deleted object is only `missing`, not `differs`.
+
+For sign-in objects, check uses the same rules as `catalog init`, so the
+two always agree. Before init, there is no record to plan with, and every
+object that is not in AWS is `missing`.
+
+If the state bucket name belongs to someone else, check stops there with
+`blocked` and empty lists. If the main bucket name does, the lists hold
+only what live reads show.
 
 Changes to init objects are listed with the note "run `catalog init`".
 Deploy can't apply them, so it stops until init has.
@@ -65,10 +79,12 @@ Deploy can't apply them, so it stops until init has.
 
 Steps:
 
-0. Ask GitHub whether the commit came from a merged pull request. If not,
-   stop before signing in to AWS.
+0. Ask GitHub whether the commit came from a pull request merged into
+   `main`. If not, stop before signing in to AWS.
 1. Run the check with the check role. If the result is `differs` or
-   `blocked`, stop and change nothing.
+   `blocked`, or sign-in objects wait for `catalog init`, stop and change
+   nothing. Deploy uses this report. It never runs the check itself,
+   because the deploy role can't read the sign-in objects.
 2. Assume the deploy role through GitHub OIDC.
 3. Create the ECR repository if it is missing. The image needs it.
 4. Build the image and push it.
@@ -76,13 +92,15 @@ Steps:
    change that the check in step 1 didn't list, stop.
 6. Apply that exact plan. Parameter Store depends on every other object,
    so it is written last.
-7. Run the check again and upload `check-report.json`.
+7. Run `catalog check --after-deploy` with the check role. The job is
+   green only if every object is `connected`.
+8. Upload `check-report.json`, also when a step failed.
 
 The merge is the yes. The pull request shows the full change list first,
 from the check report.
 
 If a deploy fails halfway, the state keeps what was created. Running it
-again continues from there.
+again continues from there. The report then says `"changed": true`.
 
 ## Image build
 
@@ -118,7 +136,7 @@ File name: `check-report.json`
   "blockers": [],
   "pending": ["Alert email not confirmed yet"],
   "changed": false,
-  "summary": "1 object will change. Merge will update only that object."
+  "summary": "Merge will change 1 object.\n\n- Change: `lambda_loader`, Image v0.1.0 to v0.2.0\n- Note: Alert email not confirmed yet"
 }
 ```
 
@@ -131,17 +149,19 @@ File name: `check-report.json`
 | `bucket_name` | Main bucket name |
 | `connected` | Object ids that match |
 | `missing` | Object ids that are absent |
-| `changes` | `{ "id", "action", "detail" }` with `action` `update` or `replace` |
+| `changes` | `{ "id", "action", "detail" }` with `action` `update`, `replace`, or `delete` |
 | `differs` | `{ "id", "detail" }`, changed outside GitHub |
 | `blockers` | `{ "reason", "detail" }` with `reason` `no_default_network`, `bucket_owned_by_other_account`, or `bucket_would_be_deleted` |
 | `pending` | Notes that stop nothing |
 | `changed` | `false` for check. For deploy, `true` only if something was applied |
-| `summary` | Same text as the readable summary |
+| `summary` | Same text as the readable summary: a first line, then one line per object |
 
 All lists are always complete. For example, a `changes` result also
 lists missing objects.
 
-The report never includes the AWS account number or the alert email.
+The report never includes the AWS account number or the alert email. They
+are replaced with `<account>` and `<alert email>`, also inside AWS
+addresses and error messages.
 
 ## Public workflows
 

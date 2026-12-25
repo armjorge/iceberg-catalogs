@@ -1,0 +1,151 @@
+# Deploy applies only after a merged pull request. One run at a time. A running deploy is never canceled.
+name: deploy
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  id-token: write
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read private settings
+        uses: actions/checkout@v4
+
+      - name: Load settings
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          values = {}
+          for line in Path("settings.yml").read_text(encoding="utf-8").splitlines():
+              if ":" not in line or line.strip().startswith("#"):
+                  continue
+              key, _, value = line.partition(":")
+              values[key.strip()] = value.partition(" #")[0].strip().strip("\"'")
+          # Hide private values in every log line that follows.
+          for key in ("aws_account_id", "alert_email"):
+              print(f"::add-mask::{values[key]}")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              for key in ("release", "aws_account_id", "region", "architecture"):
+                  env.write(f"{key.upper()}={values[key]}\n")
+          PY
+
+      - name: Stop unless the commit came from a merged pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          merged=$(gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/pulls" --jq '[.[] | select(.merged_at != null and .base.ref == "main")] | length')
+          if [ "$merged" = "0" ]; then
+            echo "the commit did not come from a merged pull request"
+            exit 1
+          fi
+
+      - name: Checkout public release
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/iceberg-catalogs
+          ref: ${{ env.RELEASE }}
+          path: public
+
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.17.3"
+          terraform_wrapper: false
+
+      - name: Assume the check role
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/iceberg-catalogs-check
+          aws-region: ${{ env.REGION }}
+
+      - name: Check first
+        env:
+          TF_VAR_github_owner: ${{ github.repository_owner }}
+          TF_VAR_github_repo: ${{ github.event.repository.name }}
+          TF_VAR_github_owner_id: ${{ github.repository_owner_id }}
+          TF_VAR_github_repo_id: ${{ github.repository_id }}
+        run: |
+          python -m pip install --quiet -e public
+          catalog check --settings settings.yml --report check-report.json
+
+      - name: Assume the deploy role
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/iceberg-catalogs-deploy
+          aws-region: ${{ env.REGION }}
+
+      - name: Create the ECR repository if it is missing
+        run: |
+          aws ecr describe-repositories --repository-names iceberg-catalogs-loader >/dev/null 2>&1 ||
+            aws ecr create-repository --repository-name iceberg-catalogs-loader >/dev/null
+
+      - name: Build and push the loader image
+        run: |
+          if [ "${ARCHITECTURE}" = "arm64" ]; then
+            platform=linux/arm64
+          else
+            platform=linux/amd64
+          fi
+          registry="${AWS_ACCOUNT_ID}.dkr.ecr.${REGION}.amazonaws.com"
+          image="${registry}/iceberg-catalogs-loader:${RELEASE}"
+          aws ecr get-login-password --region "${REGION}" | docker login --username AWS --password-stdin "${registry}"
+          if ! aws ecr describe-images --repository-name iceberg-catalogs-loader --image-ids imageTag="${RELEASE}" >/dev/null 2>&1; then
+            docker build --platform "${platform}" --provenance=false -t "${image}" public/images/loader
+            docker push "${image}"
+          fi
+
+      # Uses the report from "Check first". It stops if AWS changed since then.
+      - name: Plan, apply that exact plan, and write Parameter Store last
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TF_VAR_github_owner: ${{ github.repository_owner }}
+          TF_VAR_github_repo: ${{ github.event.repository.name }}
+          TF_VAR_github_owner_id: ${{ github.repository_owner_id }}
+          TF_VAR_github_repo_id: ${{ github.repository_id }}
+        run: |
+          catalog deploy --settings settings.yml --report check-report.json
+
+      - name: Assume the check role again
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/iceberg-catalogs-check
+          aws-region: ${{ env.REGION }}
+
+      # Fails unless every object is connected.
+      - name: Check again
+        id: confirm
+        env:
+          TF_VAR_github_owner: ${{ github.repository_owner }}
+          TF_VAR_github_repo: ${{ github.event.repository.name }}
+          TF_VAR_github_owner_id: ${{ github.repository_owner_id }}
+          TF_VAR_github_repo_id: ${{ github.repository_id }}
+        run: |
+          catalog check --after-deploy --settings settings.yml --report check-report.json
+
+      - name: Write the readable summary
+        if: ${{ !cancelled() && hashFiles('check-report.json') != '' }}
+        run: jq -r .summary check-report.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload check-report.json
+        if: ${{ !cancelled() && hashFiles('check-report.json') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: check-report
+          path: check-report.json

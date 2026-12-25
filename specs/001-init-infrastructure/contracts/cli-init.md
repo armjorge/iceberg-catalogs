@@ -77,6 +77,24 @@ After `created` or `updated`, init prints the values that the private
 repo's `settings.yml` needs: AWS account number, Region, and bucket name.
 It prints them only on the computer.
 
+## How init tells the results apart
+
+Init compares three things: what AWS has now, what init last applied (its
+Terraform state), and what this release wants.
+
+| AWS now | Result |
+| --- | --- |
+| Same as this release | `connected` |
+| Same as init last applied, but not as this release | `changes` |
+| Anything else | `differs` |
+| Not there, or left unfinished by an init that stopped | `missing` |
+
+The order of a list inside a policy never counts as a difference. A read
+that AWS denies is `failed`, never `missing`. An existing GitHub sign-in
+provider without the audience `sts.amazonaws.com` is `differs`, because
+other apps may use it. With `--json`, stdout has only the JSON result;
+lists and questions go to stderr.
+
 ## Exit codes
 
 | Code | Result |
