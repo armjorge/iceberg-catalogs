@@ -24,9 +24,10 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--settings")
     check.add_argument("--report")
     check.add_argument("--json", action="store_true")
+    check.add_argument("--after-deploy", action="store_true", help="Confirm a deploy. Fails unless all is connected")
     deploy = sub.add_parser("deploy", help="Apply the listed step 1 change after a merged pull request")
     deploy.add_argument("--settings")
-    deploy.add_argument("--report")
+    deploy.add_argument("--report", help="The report `catalog check` just wrote. Deploy updates it")
     deploy.add_argument("--json", action="store_true")
     return parser
 

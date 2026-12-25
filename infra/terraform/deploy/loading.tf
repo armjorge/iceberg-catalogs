@@ -71,6 +71,8 @@ resource "aws_ecs_task_definition" "loader" {
       name      = "loader"
       image     = var.loader_image_uri
       essential = true
+      # The image starts Lambda's own runtime by default. Fargate runs the file directly.
+      entryPoint = ["python", "handler.py"]
       logConfiguration = {
         logDriver = "awslogs"
         options = {
@@ -91,6 +93,10 @@ resource "aws_lambda_function" "loader" {
   architectures = [var.architecture]
   timeout       = 900
   memory_size   = 1024
+
+  image_config {
+    command = ["handler.handler"]
+  }
 
   depends_on = [aws_cloudwatch_log_group.lambda]
 }

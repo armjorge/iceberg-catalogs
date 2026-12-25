@@ -26,5 +26,8 @@ def commit_came_from_merged_pr() -> bool:
         return False
     if result.returncode != 0:
         return False
-    pulls = json.loads(result.stdout or "[]")
-    return any(item.get("merged_at") for item in pulls)
+    return merged_into_main(json.loads(result.stdout or "[]"))
+
+
+def merged_into_main(pulls: list[dict]) -> bool:
+    return any(item.get("merged_at") and (item.get("base") or {}).get("ref") == "main" for item in pulls)

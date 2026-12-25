@@ -36,6 +36,7 @@ resource "aws_cloudwatch_metric_alarm" "load_failed" {
 }
 
 resource "aws_budgets_budget" "monthly" {
+  account_id   = data.aws_caller_identity.current.account_id
   name         = "iceberg-catalogs-monthly"
   budget_type  = "COST"
   limit_amount = tostring(var.monthly_limit_usd)

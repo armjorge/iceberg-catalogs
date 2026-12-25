@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import socket
 from collections.abc import Iterator
@@ -9,6 +10,7 @@ from pathlib import Path
 
 import boto3
 import pytest
+from moto.budgets.responses import BudgetsResponse
 from moto.server import ThreadedMotoServer
 
 ALLOWED_PUBLIC_HOSTS = {"servicereference.us-east-1.amazonaws.com"}
@@ -43,6 +45,21 @@ def _block_real_aws() -> Iterator[None]:
     yield
     socket.getaddrinfo = _orig_getaddrinfo  # type: ignore[assignment]
     _ = home_aws
+
+
+def _subscribers(self) -> str:
+    budget = self.backend.budgets[self._get_param("AccountId")][self._get_param("BudgetName")]
+    wanted = self._get_param("Notification")
+    keys = ("NotificationType", "ComparisonOperator", "Threshold")
+    for item in budget.notifications:
+        if all(item.details[key] == wanted[key] for key in keys):
+            return json.dumps({"Subscribers": item.subscribers})
+    return json.dumps({"Subscribers": []})
+
+
+# Moto does not answer these two budget requests, and Terraform needs them to read a budget back.
+BudgetsResponse.describe_subscribers_for_notification = _subscribers
+BudgetsResponse.list_tags_for_resource = lambda self: json.dumps({"ResourceTags": []})
 
 
 @pytest.fixture(scope="session")

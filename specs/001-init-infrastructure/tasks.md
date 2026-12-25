@@ -235,36 +235,36 @@ Placeholders in IAM JSON (`<account-id>`, `<bucket>`, `<ending>`, `<region>`, `<
 
 ### Tests for User Story 4
 
-- [ ] T081 [P] [US4] Contract test that rendered deploy policies equal `specs/001-init-infrastructure/contracts/iam-roles.md` exactly in `tests/contract/test_iam_deploy_policies.py`
-- [ ] T082 [P] [US4] Contract test in `tests/contract/test_deploy_workflow.py` that `templates/live-repo/.github/workflows/deploy.yml` matches the deploy workflow, image build, and Parameter Store last rules in `specs/001-init-infrastructure/contracts/workflows.md`
-- [ ] T083 [P] [US4] Unit test in `tests/unit/test_deploy_gate.py` that deploy does not apply when the check result is `differs` or `blocked`
-- [ ] T084 [P] [US4] Unit test in `tests/unit/test_merge_gate.py` that deploy stops before it signs in to AWS when the commit on `main` did not come from a merged pull request
-- [ ] T085 [P] [US4] Integration test in `tests/integration/test_ssm_last.py` that a failed deploy leaves `data-model.md` `SharedSettingsEntry.value` absent
-- [ ] T086 [P] [US4] Unit test in `tests/unit/test_loader_image.py` for `data-model.md` `LoaderImage.repository`, `LoaderImage.architecture`, `LoaderImage.tag`, and `LoaderImage.uri`
-- [ ] T087 [P] [US4] Unit test in `tests/unit/test_iam_reference.py` that the boundary allows every loader and task-execution permission and that policy size limits in `specs/001-init-infrastructure/contracts/iam-roles.md` hold
-- [ ] T088 [P] [US4] Terraform tests in `infra/terraform/deploy/tests/settings.tftest.hcl` for every deploy row of `specs/001-init-infrastructure/contracts/inventory-step1.md`: both access blocks and versioning on the main bucket, cleanup on `inbox/` and `warehouse/` only and never on `originals/`, no inbound rules, 30-day logs, 10 images kept, and one processor type for Lambda and Fargate
-- [ ] T089 [P] [US4] Contract test in `tests/contract/test_inventory_addresses.py` that every id in `specs/001-init-infrastructure/contracts/inventory-step1.md` maps to an object that exists in `infra/terraform/init/` or `infra/terraform/deploy/`, except `glue_catalog`, so check can never skip one silently
-- [ ] T090 [P] [US4] Unit test in `tests/unit/test_loader_handler.py` that the first loader fails on every message and never reports success
+- [X] T081 [P] [US4] Contract test that rendered deploy policies equal `specs/001-init-infrastructure/contracts/iam-roles.md` exactly in `tests/contract/test_iam_deploy_policies.py`
+- [X] T082 [P] [US4] Contract test in `tests/contract/test_deploy_workflow.py` that `templates/live-repo/.github/workflows/deploy.yml` matches the deploy workflow, image build, and Parameter Store last rules in `specs/001-init-infrastructure/contracts/workflows.md`
+- [X] T083 [P] [US4] Unit test in `tests/unit/test_deploy_gate.py` that deploy does not apply when the check result is `differs` or `blocked`
+- [X] T084 [P] [US4] Unit test in `tests/unit/test_merge_gate.py` that deploy stops before it signs in to AWS when the commit on `main` did not come from a merged pull request
+- [X] T085 [P] [US4] Integration test in `tests/integration/test_ssm_last.py` that a failed deploy leaves `data-model.md` `SharedSettingsEntry.value` absent
+- [X] T086 [P] [US4] Unit test in `tests/unit/test_loader_image.py` for `data-model.md` `LoaderImage.repository`, `LoaderImage.architecture`, `LoaderImage.tag`, and `LoaderImage.uri`
+- [X] T087 [P] [US4] Unit test in `tests/unit/test_iam_reference.py` that the boundary allows every loader and task-execution permission and that policy size limits in `specs/001-init-infrastructure/contracts/iam-roles.md` hold
+- [X] T088 [P] [US4] Terraform tests in `infra/terraform/deploy/tests/settings.tftest.hcl` for every deploy row of `specs/001-init-infrastructure/contracts/inventory-step1.md`: both access blocks and versioning on the main bucket, cleanup on `inbox/` and `warehouse/` only and never on `originals/`, no inbound rules, 30-day logs, 10 images kept, and one processor type for Lambda and Fargate
+- [X] T089 [P] [US4] Contract test in `tests/contract/test_inventory_addresses.py` that every id in `specs/001-init-infrastructure/contracts/inventory-step1.md` maps to an object that exists in `infra/terraform/init/` or `infra/terraform/deploy/`, except `glue_catalog`, so check can never skip one silently
+- [X] T090 [P] [US4] Unit test in `tests/unit/test_loader_handler.py` that the first loader fails on every message and never reports success
 
 ### Implementation for User Story 4
 
-- [ ] T091 [P] [US4] Copy the loader role trust policy from `specs/001-init-infrastructure/contracts/iam-roles.md` exactly into `infra/terraform/deploy/policies/loader-trust.json`
-- [ ] T092 [P] [US4] Copy the task execution role trust policy from `specs/001-init-infrastructure/contracts/iam-roles.md` exactly into `infra/terraform/deploy/policies/task-exec-trust.json`
-- [ ] T093 [P] [US4] Copy the loader role permissions from `specs/001-init-infrastructure/contracts/iam-roles.md` exactly into `infra/terraform/deploy/policies/loader-permissions.json`
-- [ ] T094 [P] [US4] Copy the task execution role permissions from `specs/001-init-infrastructure/contracts/iam-roles.md` exactly into `infra/terraform/deploy/policies/task-exec-permissions.json`
-- [ ] T095 [US4] Implement the main bucket in `infra/terraform/deploy/storage.tf`: private, versioned, SSE-S3, `prevent_destroy`, and cleanup rules on `inbox/` and `warehouse/` only
-- [ ] T096 [US4] Implement the loader and task execution roles in `infra/terraform/deploy/access.tf` with the copied policies and `data-model.md` `PermissionsBoundary.attached_to`
-- [ ] T097 [US4] Implement the two queues, ECR repository, security group, ECS cluster, Fargate task definition, and Lambda function in `infra/terraform/deploy/loading.tf`. Do not connect the inbox to the queue or the queue to the loader; that belongs to the upload feature
-- [ ] T098 [US4] Implement the log groups, alarm, SNS topic, and budget in `infra/terraform/deploy/alerts.tf`
-- [ ] T099 [US4] Implement the Parameter Store entry in `infra/terraform/deploy/settings.tf` for `data-model.md` `SharedSettingsEntry.name`, `SharedSettingsEntry.value`, and `SharedSettingsEntry.type`, depending on every other deploy object so it is written last
-- [ ] T100 [US4] Keep Glue dataset databases and tables out of `infra/terraform/deploy/` and confirm only that Glue is reachable
-- [ ] T101 [US4] Add mocked Terraform tests in `infra/terraform/deploy/tests/deploy.tftest.hcl` that the copied loader and task-execution policies are attached with the boundary
-- [ ] T102 [US4] Add the loader image files in `images/loader/Dockerfile` and `images/loader/handler.py` as the GitHub Actions build input. The handler has no load logic yet, so it must fail on every message, never report success; do not build or push from a computer
-- [ ] T103 [US4] Implement the merged-pull-request check, deploy gating, exact-plan apply, Parameter Store last, and a follow-up check in `src/catalog/deploy/`
-- [ ] T104 [US4] Add `templates/live-repo/.github/workflows/deploy.yml` so it confirms the commit came from a merged pull request, checks first, assumes `iceberg-catalogs-deploy`, creates ECR if missing, builds `linux/amd64` or `linux/arm64` from `data-model.md` `PrivateSettings.architecture`, pushes, plans, applies, writes Parameter Store last, and checks again, with one concurrent run
-- [ ] T105 [US4] Complete `data-model.md` `PrivateRepoTemplate.deploy_workflow` in `templates/live-repo/`
-- [ ] T106 [US4] Wire User Story 5 deploy stop in `src/catalog/deploy/` so a `differs` or `blocked` check, or a bucket delete/replace plan, applies nothing
-- [ ] T107 [US4] Run the User Story 4 automated tests and the quickstart deploy-gate and Parameter Store-last scenarios with Moto and fixtures only
+- [X] T091 [P] [US4] Copy the loader role trust policy from `specs/001-init-infrastructure/contracts/iam-roles.md` exactly into `infra/terraform/deploy/policies/loader-trust.json`
+- [X] T092 [P] [US4] Copy the task execution role trust policy from `specs/001-init-infrastructure/contracts/iam-roles.md` exactly into `infra/terraform/deploy/policies/task-exec-trust.json`
+- [X] T093 [P] [US4] Copy the loader role permissions from `specs/001-init-infrastructure/contracts/iam-roles.md` exactly into `infra/terraform/deploy/policies/loader-permissions.json`
+- [X] T094 [P] [US4] Copy the task execution role permissions from `specs/001-init-infrastructure/contracts/iam-roles.md` exactly into `infra/terraform/deploy/policies/task-exec-permissions.json`
+- [X] T095 [US4] Implement the main bucket in `infra/terraform/deploy/storage.tf`: private, versioned, SSE-S3, `prevent_destroy`, and cleanup rules on `inbox/` and `warehouse/` only
+- [X] T096 [US4] Implement the loader and task execution roles in `infra/terraform/deploy/access.tf` with the copied policies and `data-model.md` `PermissionsBoundary.attached_to`
+- [X] T097 [US4] Implement the two queues, ECR repository, security group, ECS cluster, Fargate task definition, and Lambda function in `infra/terraform/deploy/loading.tf`. Do not connect the inbox to the queue or the queue to the loader; that belongs to the upload feature
+- [X] T098 [US4] Implement the log groups, alarm, SNS topic, and budget in `infra/terraform/deploy/alerts.tf`
+- [X] T099 [US4] Implement the Parameter Store entry in `infra/terraform/deploy/settings.tf` for `data-model.md` `SharedSettingsEntry.name`, `SharedSettingsEntry.value`, and `SharedSettingsEntry.type`, depending on every other deploy object so it is written last
+- [X] T100 [US4] Keep Glue dataset databases and tables out of `infra/terraform/deploy/` and confirm only that Glue is reachable
+- [X] T101 [US4] Add mocked Terraform tests in `infra/terraform/deploy/tests/deploy.tftest.hcl` that the copied loader and task-execution policies are attached with the boundary
+- [X] T102 [US4] Add the loader image files in `images/loader/Dockerfile` and `images/loader/handler.py` as the GitHub Actions build input. The handler has no load logic yet, so it must fail on every message, never report success; do not build or push from a computer
+- [X] T103 [US4] Implement the merged-pull-request check, deploy gating, exact-plan apply, Parameter Store last, and a follow-up check in `src/catalog/deploy/`
+- [X] T104 [US4] Add `templates/live-repo/.github/workflows/deploy.yml` so it confirms the commit came from a merged pull request, checks first, assumes `iceberg-catalogs-deploy`, creates ECR if missing, builds `linux/amd64` or `linux/arm64` from `data-model.md` `PrivateSettings.architecture`, pushes, plans, applies, writes Parameter Store last, and checks again, with one concurrent run
+- [X] T105 [US4] Complete `data-model.md` `PrivateRepoTemplate.deploy_workflow` in `templates/live-repo/`
+- [X] T106 [US4] Wire User Story 5 deploy stop in `src/catalog/deploy/` so a `differs` or `blocked` check, or a bucket delete/replace plan, applies nothing
+- [X] T107 [US4] Run the User Story 4 automated tests and the quickstart deploy-gate and Parameter Store-last scenarios with Moto and fixtures only
 
 **Checkpoint**: Deploy workflow code and tests exist. No live merge or AWS deploy has run
 

@@ -37,17 +37,17 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "main" {
   }
 }
 
+# Removes only files that were already replaced or deleted. A current file never expires:
+# tables keep using files that are much older than 30 days.
 resource "aws_s3_bucket_lifecycle_configuration" "main" {
-  bucket = aws_s3_bucket.main.id
+  bucket     = aws_s3_bucket.main.id
+  depends_on = [aws_s3_bucket_versioning.main]
 
   rule {
     id     = "inbox"
     status = "Enabled"
     filter {
       prefix = "inbox/"
-    }
-    expiration {
-      days = 30
     }
     noncurrent_version_expiration {
       noncurrent_days = 30
@@ -59,9 +59,6 @@ resource "aws_s3_bucket_lifecycle_configuration" "main" {
     status = "Enabled"
     filter {
       prefix = "warehouse/"
-    }
-    expiration {
-      days = 30
     }
     noncurrent_version_expiration {
       noncurrent_days = 30

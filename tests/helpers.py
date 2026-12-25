@@ -84,7 +84,6 @@ def run_check(
         Path(tmp_path) / "settings.yml", f"iceberg-catalogs-{ending}", account, settings
     )
     report = Path(tmp_path) / "check-report.json"
-    report.unlink(missing_ok=True)
     args = ["check", "--json", "--settings", str(settings_path), "--report", str(report)]
     if extra:
         args.extend(extra)
@@ -123,7 +122,6 @@ def run_deploy(
         Path(tmp_path) / "settings.yml", f"iceberg-catalogs-{ending}", account, settings
     )
     report = Path(tmp_path) / "check-report.json"
-    report.unlink(missing_ok=True)
     args = ["deploy", "--json", "--settings", str(settings_path), "--report", str(report)]
     if extra:
         args.extend(extra)
@@ -135,6 +133,8 @@ def run_deploy(
     if report.exists() and payload.get("result") not in {"failed", "needs-login"}:
         payload = json.loads(report.read_text(encoding="utf-8"))
     payload.setdefault("changed", False)
+    if code:
+        payload["error"] = err.getvalue()
     return code, payload
 
 

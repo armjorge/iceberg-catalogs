@@ -17,7 +17,7 @@ from catalog.check.classify import STEP1_IDS, classify_plans
 from catalog.check.inspect import DEPLOY_STATE_KEY, inspect_inventory
 from catalog.check.report import build_report, redact, write_report
 from catalog.check.settings import SettingsError, load_private_settings, validate_settings
-from catalog.deploy.image import loader_image_uri
+from catalog.deploy.image import existing_repository, loader_image_uri
 from catalog.init.inventory import INIT_IDS, STATE_KEY, read_applied
 from catalog.init.names import state_bucket_name
 from catalog.init.session import NeedsLogin, PrivateRepo, repo_from_deploy_trust, repo_from_trust, require_session
@@ -30,6 +30,8 @@ NO_REPO = PrivateRepo("", "", "", "")
 def run_check(args) -> int:
     report_path = Path(args.report or "check-report.json")
     # An old report must never pass as the result of this run.
+    after_deploy = getattr(args, "after_deploy", False)
+    deployed = _deploy_changed(report_path) if after_deploy else False
     report_path.unlink(missing_ok=True)
     private: dict[str, str] = {}
     try:
@@ -47,8 +49,21 @@ def run_check(args) -> int:
         return _fail(args, redact(f"could not read AWS, nothing was changed: {exc}", private))
     except TerraformError as exc:
         return _fail(args, redact(f"Terraform could not compare AWS, nothing was changed: {exc}", private))
+    if after_deploy:
+        report |= {"workflow": "deploy", "changed": deployed}
     write_report(report, report_path)
-    return _emit(args, report, 3 if report["result"] in {"differs", "blocked"} else 0, None)
+    if report["result"] in {"differs", "blocked"}:
+        return _emit(args, report, 3, None)
+    if after_deploy and report["result"] != "connected":
+        return _emit(args, report, 1, "the deploy did not finish everything it listed")
+    return _emit(args, report, 0, None)
+
+
+def _deploy_changed(path: Path) -> bool:
+    try:
+        return bool(json.loads(path.read_text(encoding="utf-8")).get("changed"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return False
 
 
 def _check(account_id: str, settings: dict[str, str]) -> dict:
@@ -87,6 +102,7 @@ def _check(account_id: str, settings: dict[str, str]) -> dict:
                 repo=repo,
                 # Terraform can't read a bucket of someone else, and deploy is blocked anyway.
                 deploy=main_bucket not in foreign,
+                imports=existing_repository(clients["ecr"]),
             )
             inventory = merge(inventory, classify_plans(plans))
 
@@ -101,10 +117,10 @@ def _check(account_id: str, settings: dict[str, str]) -> dict:
 def _expected_repo(s3, iam, state_bucket: str) -> PrivateRepo:
     """The identity init last applied. A trust edited outside must not change who we expect."""
     recorded = (read_applied(s3, state_bucket) or {}).get("aws_iam_role.deploy")
-    return (recorded and repo_from_trust(recorded)) or _repo_from_run() or repo_from_deploy_trust(iam) or NO_REPO
+    return (recorded and repo_from_trust(recorded)) or repo_from_run() or repo_from_deploy_trust(iam) or NO_REPO
 
 
-def _repo_from_run() -> PrivateRepo | None:
+def repo_from_run() -> PrivateRepo | None:
     """The workflow passes the identity of the private repo it runs in."""
     names = ("owner", "repo", "owner_id", "repo_id")
     values = [os.environ.get(f"TF_VAR_github_{name}", "") for name in names]
@@ -112,7 +128,13 @@ def _repo_from_run() -> PrivateRepo | None:
 
 
 def plan_states(
-    *, account_id: str, settings: dict[str, str], state_bucket: str, repo: PrivateRepo, deploy: bool = True
+    *,
+    account_id: str,
+    settings: dict[str, str],
+    state_bucket: str,
+    repo: PrivateRepo,
+    deploy: bool = True,
+    imports: dict[str, str] | None = None,
 ) -> list[dict]:
     chosen = os.environ.get("CATALOG_TF_WORKDIR")
     work = Path(chosen or tempfile.mkdtemp(prefix="catalog-check-"))
@@ -146,6 +168,7 @@ def plan_states(
                 module_dir=module,
                 backend={"bucket": state_bucket, "key": key, "region": region, "use_lockfile": "true"},
                 variables={**shared, **extra},
+                imports=imports if module == DEPLOY_DIR else None,
                 endpoint_url=os.environ.get("AWS_ENDPOINT_URL") if os.environ.get("CATALOG_TEST") == "1" else None,
             )
             runner.init()

@@ -10,7 +10,7 @@ ignored. Init compares only the sign-in objects marked Init.
 | `iam_github_deploy` | Deploy role | Init | Trusts only the private repo `main` subject |
 | `iam_github_check` | Check role | Init | Read-only; trusts `main` and pull requests |
 | `iam_boundary` | Permissions boundary | Init | Exists, matches the IAM contract, and is required on roles deploy creates |
-| `s3_main` | Main bucket | Deploy | Exists in this account, private, versioned, SSE-S3, cleanup rules on `inbox/` and `warehouse/` only. S3 has no folders to check: the areas appear with the first file |
+| `s3_main` | Main bucket | Deploy | Exists in this account, private, versioned, SSE-S3, cleanup rules on `inbox/` and `warehouse/` only, for files already replaced or deleted. Current files never expire. S3 has no folders to check: the areas appear with the first file |
 | `glue_catalog` | Glue in `us-east-1` | Account catalog | Check identity can call Glue. Dataset databases are not required |
 | `sqs_load` | Load queue | Deploy | Exists |
 | `sqs_failed` | Failed-message queue | Deploy | Exists |

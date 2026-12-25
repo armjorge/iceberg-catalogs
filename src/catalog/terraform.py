@@ -39,6 +39,7 @@ class TerraformRunner:
         endpoint_url: str | None = None,
         use_local_state: bool = False,
         profile: str | None = None,
+        imports: dict[str, str] | None = None,
     ) -> None:
         self.workdir = workdir
         self.module_dir = module_dir
@@ -47,6 +48,7 @@ class TerraformRunner:
         self.endpoint_url = endpoint_url
         self.use_local_state = use_local_state
         self.profile = profile
+        self.imports = imports or {}
         self.workdir.mkdir(parents=True, exist_ok=True)
 
     def init(self) -> None:
@@ -131,6 +133,11 @@ class TerraformRunner:
         """Apply the plan that was saved. Do not plan again."""
         self._run(["apply", "-input=false", "-auto-approve", "-no-color", str(plan_file)])
 
+    def recorded_objects(self) -> list:
+        """What the state holds now. Used to tell if a failed apply changed anything."""
+        text = self._run(["state", "pull"]).stdout
+        return json.loads(text).get("resources", []) if text.strip() else []
+
     def output_json(self) -> dict[str, Any]:
         result = self._run(["show", "-json"], check=False)
         if result.returncode != 0 or not result.stdout.strip():
@@ -148,6 +155,12 @@ class TerraformRunner:
                 shutil.copytree(item, dest)
             else:
                 shutil.copy2(item, dest)
+        # The plan adopts these objects, so nothing is recorded before the plan is approved.
+        adopted = self.workdir / "adopted_objects.tf"
+        adopted.unlink(missing_ok=True)
+        if self.imports:
+            blocks = [f'import {{\n  to = {address}\n  id = "{name}"\n}}\n' for address, name in self.imports.items()]
+            adopted.write_text("\n".join(blocks), encoding="utf-8")
         if self.use_local_state:
             override = self.workdir / "backend_override.tf"
             override.write_text('terraform {\n  backend "local" {}\n}\n', encoding="utf-8")

@@ -1,5 +1,4 @@
 import json
-from pathlib import Path
 
 import pytest
 import requests
@@ -118,8 +117,6 @@ def test_resource_limits_present():
 
 
 def _grants(document: dict) -> set[tuple[str, str, str, str]]:
-    import json
-
     def as_list(value):
         return value if isinstance(value, list) else [value]
 

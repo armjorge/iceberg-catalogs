@@ -3,6 +3,7 @@ import contextlib
 import json
 
 from catalog.cli import main
+from catalog.deploy.merge import merged_into_main
 
 
 def test_unmerged_commit_stops_before_signing_in(monkeypatch, capsys):
@@ -28,3 +29,11 @@ def test_unmerged_commit_stops_before_signing_in(monkeypatch, capsys):
     assert payload["changed"] is False
     assert payload["result"] in {"failed", "blocked"}
     assert "merged" in (payload.get("summary") or capsys.readouterr().err).lower() or payload["result"] == "failed"
+
+
+def test_only_a_pull_request_merged_into_main_counts():
+    merged = {"merged_at": "2026-12-24T00:00:00Z", "base": {"ref": "main"}}
+    assert merged_into_main([merged])
+    assert not merged_into_main([])
+    assert not merged_into_main([{**merged, "merged_at": None}])
+    assert not merged_into_main([{**merged, "base": {"ref": "other"}}])

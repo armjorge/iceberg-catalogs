@@ -83,3 +83,28 @@ def test_private_values_are_masked_in_logs():
     assert "::add-mask::" in TEXT
     assert "aws_account_id" in TEXT
     assert "alert_email" in TEXT
+
+
+def _step(words: str) -> dict:
+    return next(step for step in _all_steps() if words in str(step.get("run", "")))
+
+
+def test_deploy_can_ask_github_about_the_merge():
+    """`catalog deploy` asks GitHub again. Without the token it always stops."""
+    assert _step("catalog deploy")["env"]["GH_TOKEN"] == "${{ github.token }}"
+    assert '.base.ref == "main"' in _step("gh api")["run"]
+
+
+def test_the_last_check_confirms_the_deploy():
+    commands = [line.strip() for step in _all_steps() for line in str(step.get("run", "")).splitlines()]
+    catalog = [line for line in commands if line.startswith("catalog ")]
+    assert [line.split(" --settings")[0] for line in catalog] == [
+        "catalog check",
+        "catalog deploy",
+        "catalog check --after-deploy",
+    ]
+
+
+def test_report_is_uploaded_when_a_deploy_fails():
+    upload = next(step for step in _all_steps() if "upload-artifact" in str(step.get("uses", "")))
+    assert "!cancelled()" in upload["if"]

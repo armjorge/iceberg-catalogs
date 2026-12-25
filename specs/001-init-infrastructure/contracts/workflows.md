@@ -48,6 +48,7 @@ and reads the artifact. No AWS access is required.
 | In `resource_drift`, and the plan would change the same setting back | Someone changed it outside GitHub | `differs` | Stops |
 | A setting of an object was deleted, and the object still exists | Someone changed it outside GitHub | `differs` | Stops |
 | Would be created, but it already exists in AWS | Deploy did not create it | `differs` | Stops |
+| The ECR repository exists, but the state has no record of it | An earlier deploy stopped after creating it for the image | `changes` | Adds it to the state |
 | Not in AWS | It was never created, or was deleted outside GitHub | `missing` | Creates it |
 | In `resource_changes`, not in `resource_drift` | The release or a setting in this pull request changes it | `changes` | Applies it |
 | Deletes or replaces a bucket | Files could be lost | `blockers` | Stops |
@@ -78,10 +79,12 @@ Deploy can't apply them, so it stops until init has.
 
 Steps:
 
-0. Ask GitHub whether the commit came from a merged pull request. If not,
-   stop before signing in to AWS.
+0. Ask GitHub whether the commit came from a pull request merged into
+   `main`. If not, stop before signing in to AWS.
 1. Run the check with the check role. If the result is `differs` or
-   `blocked`, stop and change nothing.
+   `blocked`, or sign-in objects wait for `catalog init`, stop and change
+   nothing. Deploy uses this report. It never runs the check itself,
+   because the deploy role can't read the sign-in objects.
 2. Assume the deploy role through GitHub OIDC.
 3. Create the ECR repository if it is missing. The image needs it.
 4. Build the image and push it.
@@ -89,13 +92,15 @@ Steps:
    change that the check in step 1 didn't list, stop.
 6. Apply that exact plan. Parameter Store depends on every other object,
    so it is written last.
-7. Run the check again and upload `check-report.json`.
+7. Run `catalog check --after-deploy` with the check role. The job is
+   green only if every object is `connected`.
+8. Upload `check-report.json`, also when a step failed.
 
 The merge is the yes. The pull request shows the full change list first,
 from the check report.
 
 If a deploy fails halfway, the state keeps what was created. Running it
-again continues from there.
+again continues from there. The report then says `"changed": true`.
 
 ## Image build
 

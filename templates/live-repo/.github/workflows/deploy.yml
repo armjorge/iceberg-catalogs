@@ -45,7 +45,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          merged=$(gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/pulls" --jq '[.[] | select(.merged_at != null)] | length')
+          merged=$(gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/pulls" --jq '[.[] | select(.merged_at != null and .base.ref == "main")] | length')
           if [ "$merged" = "0" ]; then
             echo "the commit did not come from a merged pull request"
             exit 1
@@ -111,8 +111,10 @@ jobs:
             docker push "${image}"
           fi
 
+      # Uses the report from "Check first". It stops if AWS changed since then.
       - name: Plan, apply that exact plan, and write Parameter Store last
         env:
+          GH_TOKEN: ${{ github.token }}
           TF_VAR_github_owner: ${{ github.repository_owner }}
           TF_VAR_github_repo: ${{ github.event.repository.name }}
           TF_VAR_github_owner_id: ${{ github.repository_owner_id }}
@@ -126,14 +128,20 @@ jobs:
           role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/iceberg-catalogs-check
           aws-region: ${{ env.REGION }}
 
-      - name: Check again and upload check-report.json
+      # Fails unless every object is connected.
+      - name: Check again
+        id: confirm
         env:
           TF_VAR_github_owner: ${{ github.repository_owner }}
           TF_VAR_github_repo: ${{ github.event.repository.name }}
           TF_VAR_github_owner_id: ${{ github.repository_owner_id }}
           TF_VAR_github_repo_id: ${{ github.repository_id }}
         run: |
-          catalog check --settings settings.yml --report check-report.json
+          catalog check --after-deploy --settings settings.yml --report check-report.json
+
+      - name: Write the readable summary
+        if: ${{ !cancelled() && hashFiles('check-report.json') != '' }}
+        run: jq -r .summary check-report.json >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload check-report.json
         if: ${{ !cancelled() && hashFiles('check-report.json') != '' }}
