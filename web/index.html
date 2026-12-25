@@ -14,6 +14,7 @@
       <button data-screen="upload" class="nav">Upload</button>
       <button data-screen="schema" class="nav">Schema</button>
       <button data-screen="descriptions" class="nav">Descriptions</button>
+      <button data-screen="warehouse" class="nav">Connect a warehouse</button>
     </nav>
   </header>
   <div id="banner" class="banner hidden"></div>
@@ -22,6 +23,7 @@
       <h2>Initiatives</h2>
       <button class="initiative active" data-initiative="all">All initiatives<br><small>Filter by tag</small></button>
       <div id="initiative-list"></div>
+      <button id="add-initiative">+ New initiative</button>
     </aside>
     <main>
       <section id="screen-catalog" class="screen"></section>
@@ -30,6 +32,7 @@
       <section id="screen-schema" class="screen hidden"></section>
       <section id="screen-descriptions" class="screen hidden"></section>
       <section id="screen-table" class="screen hidden"></section>
+      <section id="screen-warehouse" class="screen hidden"></section>
     </main>
   </div>
   <script src="/static/app.js"></script>

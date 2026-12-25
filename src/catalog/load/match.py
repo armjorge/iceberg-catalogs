@@ -61,26 +61,21 @@ def header_problem(
                     f"{mapped_columns[column]!r} and {raw!r}"
                 )
             mapped_columns[column] = raw
-    if rows:
-        width = len(headers)
-        for row in rows:
-            for index in empty_indexes:
-                if index < len(row) and row[index] not in (None, ""):
-                    return f"a column with no header has data"
-            if len(row) > width and any(cell not in (None, "") for cell in row[width:]):
-                return "a column with no header has data"
     return None
 
 
 def _score(rule: DatasetRule, version: LayoutVersion, headers: list[str]) -> MatchResult:
     trim = rule.ignore_case_and_trim
     known = _header_map(version, trim)
+    ignored = {normalize_header(item, trim=trim) for item in rule.ignored_headers}
     mapping: dict[str, int] = {}
     unknown: list[str] = []
     for index, header in enumerate(headers):
         if str(header).strip() == "":
             continue
         key = normalize_header(header, trim=trim)
+        if key in ignored:
+            continue
         column = known.get(key)
         if column is None:
             unknown.append(str(header).strip() if trim else str(header))

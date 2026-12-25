@@ -31,6 +31,8 @@ def test_github_save_new_database_folder_with_local_remote(tmp_path: Path, monke
     rule_dir.mkdir(parents=True)
     rule = rule_dir / "pedidos.yml"
     rule.write_text("dataset: nueva_base.pedidos\nschema: write\n", encoding="utf-8")
+    (repo / "rules" / "initiatives.yml").write_text("initiatives:\n- name: retail\n  databases:\n  - retail_logistics\n", encoding="utf-8")
+    (repo / "rules" / ".warehouse.json").write_text('{"databases":["retail_logistics"],"key_id":"TESTKEYID"}\n', encoding="utf-8")
     desc_dir = repo / "descriptions" / "nueva_base"
     desc_dir.mkdir(parents=True)
     accented = desc_dir / "descripción del día.md"
@@ -40,6 +42,8 @@ def test_github_save_new_database_folder_with_local_remote(tmp_path: Path, monke
 
     preview = preview_save(repo)
     assert "rules/nueva_base/pedidos.yml" in preview["files"]
+    assert "rules/initiatives.yml" in preview["files"]
+    assert "rules/.warehouse.json" not in preview["files"]
     assert "descriptions/nueva_base/descripción del día.md" in preview["files"]
     diffs = {item["path"]: item["diff"] for item in preview["diffs"]}
     assert "dataset: nueva_base.pedidos" in diffs["rules/nueva_base/pedidos.yml"]

@@ -4,9 +4,9 @@ Each database and table has a Markdown description and a data
 dictionary. Short plain text goes to Glue. Full text is queryable from
 `catalog_docs`.
 
-Schema-on-read descriptions record table ranges, header rows, data
-rows, skipped rows or columns, and column blocks. Those ranges are
-also kept in `sheet_info`.
+Schema-on-read descriptions may record optional table positions.
+Those ranges are also kept in the sheet-info table. They do not change
+what gets loaded.
 
 Every database has at least one tag. A table uses its database tags
 plus its own. Tag match ignores case and outer spaces. Filtering

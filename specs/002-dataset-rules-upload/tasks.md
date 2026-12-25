@@ -1,9 +1,9 @@
 ---
 
-description: "Task list for Dataset Rules, Uploads, Docs, Page, and Fivetran"
+description: "Task list for Dataset Rules, Uploads, Docs, Page, and Query"
 ---
 
-# Tasks: Dataset Rules, Uploads, Docs, Page, and Fivetran
+# Tasks: Dataset Rules, Uploads, Docs, Page, and Query
 
 **Input**: Design documents from `/specs/002-dataset-rules-upload/`
 
@@ -11,7 +11,7 @@ description: "Task list for Dataset Rules, Uploads, Docs, Page, and Fivetran"
 
 **Tests**: Included. The spec names independent tests and FR-040 to FR-047. Build `scripts/test_changed.py` first. Leave existing setup tests in `tests/unit`, `tests/contract`, and `tests/integration` as they are.
 
-**Organization**: Tasks are grouped by user story P1, P2, P3, and P4. Warehouse connections stay out.
+**Organization**: Tasks are grouped by user story P1, P2, and P3. MotherDuck is in scope. Inbox load, Fargate, upload addresses, cleanup, the online page, and Fivetran stay later.
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -168,7 +168,26 @@ While implementing, run only the current task’s tests, then `scripts/test_chan
 **Purpose**: End-of-part checks. Do not implement warehouse connections.
 
 - [X] T028 Run `python scripts/test_changed.py` once after each completed part using `tests/groups.yml`
-- [ ] T029 Scan `examples/`, `docs/`, and `templates/` so public files stay synthetic and warehouse connections stay absent
+- [X] T029 Scan `examples/`, `docs/`, and `templates/` so public files stay synthetic
+
+---
+
+## Phase 8: Local catalog finish
+
+**Purpose**: Finish the local page so a person can create a dataset, upload files, and query them from MotherDuck.
+
+- [X] T050 [US3] Save initiatives in `rules/initiatives.yml` and use that list for loading, originals, catalog, and every screen. Refuse to move a database that already has tables
+- [X] T051 [US3] Rebuild New dataset: empty start, initiative and database lists, name checks, optional sample files, one version per layout, and ask before replacing a rule
+- [X] T052 [US1] Draft schema-on-write columns without stopping on `%` or duplicate names. Offer unknown-header choices, a new sheet version, and ignore empty nameless columns
+- [X] T053 [US2] Apply FR-031 conditions, list unmatched values, and record left-out cells after the person asks
+- [X] T054 [US2] Store new schema-on-read datasets in `<table>` and `<table>_sheet_info`, keep legacy `sheet_rows` and `sheet_info`, and add optional table positions plus a sample grid
+- [X] T055 [US2] Move a dataset between read and write by reloading originals into a new table, comparing counts, and switching only after confirm. Never drop the old table
+- [X] T056 [US3] Rebuild Upload: dataset list, automatic check, date picker, suggested Spanish dates, sequential load, Load N files, and Open table
+- [X] T057 [US2] Correct a loaded file date without uploading again
+- [X] T058 [US3] Add Connect a warehouse for MotherDuck: share databases, create one read-only AWS user, Copy setup, and Copy query. Never show, log, or save the key
+- [X] T059 [US3] Button feedback, Save labels, highlighted choices, readable summaries, no sideways scroll, and Save to GitHub includes initiatives
+- [X] T060 [US3] Tests in `tests/load/`, `tests/web/`, and `tests/rules/` for the synthetic `retail_logistics` cases, plus the MotherDuck user deny checks
+- [X] T061 Run `python scripts/test_changed.py` once for the changed groups, then rerun only failures. Skip init, check, deploy, and terraform
 
 ---
 

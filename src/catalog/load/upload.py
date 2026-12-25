@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -12,14 +13,18 @@ from catalog.load.match import match_path
 from catalog.load.read import (
     SUPPORTED,
     ReadError,
+    count_mapped_rows,
     count_sheet_rows,
     iter_data_chunks,
+    iter_raw_rows,
     iter_sheet_rows,
+    leftover_cells,
     list_sheets,
     merged_cells,
     skip_name,
     suffix_of,
 )
+from catalog.load.text import normalize_header
 from catalog.load.rules import DatasetRule, LayoutVersion, RuleError, load_rule
 from catalog.load.settings import read_rules_folder, save_rules_folder
 from catalog.load.write import (
@@ -46,6 +51,31 @@ class FileOutcome:
     unknown_headers: list[str] = field(default_factory=list)
     missing_required: list[str] = field(default_factory=list)
     messages: list[str] = field(default_factory=list)
+    leftovers: list[dict] = field(default_factory=list)
+    ignored_headers: list[str] = field(default_factory=list)
+    unmatched_conditions: list[str] = field(default_factory=list)
+    unused_sheets: list[str] = field(default_factory=list)
+    matching_sheet: str | None = None
+    fix: str | None = None
+    suggested_date: str | None = None
+    rows_loaded: int | None = None
+
+
+STORED_FILE_DATE = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
+MONTHS = {
+    "jan": 1, "january": 1, "ene": 1, "enero": 1,
+    "feb": 2, "february": 2, "febrero": 2,
+    "mar": 3, "march": 3, "marzo": 3,
+    "apr": 4, "april": 4, "abr": 4, "abril": 4,
+    "may": 5, "mayo": 5,
+    "jun": 6, "june": 6, "junio": 6,
+    "jul": 7, "july": 7, "julio": 7,
+    "aug": 8, "august": 8, "ago": 8, "agosto": 8,
+    "sep": 9, "sept": 9, "september": 9, "septiembre": 9,
+    "oct": 10, "october": 10, "octubre": 10,
+    "nov": 11, "november": 11, "noviembre": 11,
+    "dec": 12, "december": 12, "dic": 12, "diciembre": 12,
+}
 
 
 def parse_file_date(value: str | None) -> str:
@@ -55,8 +85,43 @@ def parse_file_date(value: str | None) -> str:
         return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     text = value.strip()
     if len(text) == 10:
-        return f"{text} 00:00:00"
+        return require_file_date(f"{text} 00:00:00")
+    return require_file_date(text)
+
+
+def require_file_date(value: str | None) -> str:
+    text = "" if value is None else str(value).strip()
+    if not STORED_FILE_DATE.fullmatch(text):
+        raise ValueError("file date must be YYYY-MM-DD HH:MM:SS")
+    datetime.strptime(text, "%Y-%m-%d %H:%M:%S")
     return text
+
+
+def suggest_file_date(file_name: str) -> str:
+    stem = Path(file_name).stem
+    match = re.search(
+        r"(?:AL\s+)?(\d{1,2})\s+([A-Za-zÁÉÍÓÚáéíóú]+)\s+(\d{4})",
+        stem,
+        flags=re.IGNORECASE,
+    )
+    now = datetime.now()
+    if match:
+        day = int(match.group(1))
+        month = MONTHS.get(match.group(2).casefold())
+        year = int(match.group(3))
+        if month:
+            try:
+                return datetime(year, month, day, now.hour, now.minute, now.second).strftime("%Y-%m-%d %H:%M:%S")
+            except ValueError:
+                pass
+    iso = re.search(r"(\d{4})-(\d{2})-(\d{2})", stem)
+    if iso:
+        try:
+            found = datetime(int(iso.group(1)), int(iso.group(2)), int(iso.group(3)), now.hour, now.minute, now.second)
+            return found.strftime("%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            pass
+    return now.strftime("%Y-%m-%d %H:%M:%S")
 
 
 def collect_files(target: Path) -> list[Path]:
@@ -114,13 +179,23 @@ def _schema_read_payload(path: Path) -> list[tuple[str, list[tuple[int, dict[str
     return payloads
 
 
-def preview_file(path: Path, rule: DatasetRule) -> FileOutcome:
+def preview_file(path: Path, rule: DatasetRule, *, leave_out: bool = False) -> FileOutcome:
     if suffix_of(path) not in SUPPORTED:
         return FileOutcome(
             file_name=path.name,
             status="rejected",
             reason="not xlsx, xlsb, or csv",
             messages=[f"{path.name}: not xlsx, xlsb, or csv"],
+        )
+    suggested = suggest_file_date(path.name)
+    if rule.schema == "write" and not any(version.columns for version in rule.versions):
+        return FileOutcome(
+            file_name=path.name,
+            status="rejected",
+            reason="Needs columns",
+            fix="Add columns on the Schema screen before uploading",
+            suggested_date=suggested,
+            messages=[f"{path.name}: Needs columns"],
         )
     if rule.schema == "read":
         try:
@@ -140,6 +215,7 @@ def preview_file(path: Path, rule: DatasetRule) -> FileOutcome:
             status="previewed",
             row_count=total,
             sheets=sheet_info,
+            suggested_date=suggested,
             messages=messages,
         )
     try:
@@ -151,25 +227,137 @@ def preview_file(path: Path, rule: DatasetRule) -> FileOutcome:
             reason=str(exc),
             messages=[f"{path.name}: {exc}"],
         )
+    unused = []
+    matching_sheet = None
+    if suffix_of(path) != ".csv":
+        present = list_sheets(path)
+        accepted = {name for version in rule.versions for name in version.sheets}
+        unused = [name for name in present if name not in accepted]
+        if not matched.version:
+            matching_sheet = _sheet_with_matching_columns(path, rule)
     if not matched.version:
+        reason = matched.reason or "matches no version"
+        fix = "Open Schema and add the unknown header, another sheet name, or leave the header out"
+        if matching_sheet:
+            reason = f"columns match, but the sheet name is different: {matching_sheet}"
+            fix = "Add a version for that sheet"
         return FileOutcome(
             file_name=path.name,
             status="rejected",
-            reason=matched.reason,
+            reason=reason,
             unknown_headers=list(matched.unknown_headers),
             missing_required=list(matched.missing_required),
             row_count=matched.row_count,
-            messages=[f"{path.name}: {matched.reason}"],
+            unused_sheets=unused,
+            matching_sheet=matching_sheet,
+            ignored_headers=list(rule.ignored_headers),
+            suggested_date=suggested,
+            fix=fix,
+            messages=[f"{path.name}: {reason}"],
         )
+    version = _version_by_id(rule, matched.version)
+    leftovers = leftover_cells(path, version, matched.mapping, rule.ignored_headers, rule.ignore_case_and_trim)
+    row_count = count_mapped_rows(path, version, matched.mapping)
+    unmatched = unmatched_condition_values(path, rule, version, matched.mapping)
+    messages = [f"{path.name}: version {matched.version}, {row_count} rows"]
+    if leftovers:
+        messages.append(f"{path.name}: notes sit outside the table")
+        messages.extend(f"{path.name}: {item['cell']} {item['value']}" for item in leftovers)
     return FileOutcome(
         file_name=path.name,
         status="previewed",
         version=matched.version,
-        row_count=matched.row_count,
+        row_count=row_count,
         unknown_headers=list(matched.unknown_headers),
         missing_required=list(matched.missing_required),
-        messages=[f"{path.name}: version {matched.version}, {matched.row_count} rows"],
+        leftovers=leftovers,
+        unused_sheets=unused,
+        ignored_headers=list(rule.ignored_headers),
+        unmatched_conditions=unmatched,
+        suggested_date=suggested,
+        fix="Leave these cells out for this file" if leftovers and not leave_out else None,
+        messages=messages,
     )
+
+
+def unmatched_condition_values(path: Path, rule: DatasetRule, version: LayoutVersion, mapping: dict[str, int]) -> list[str]:
+    if not rule.conditions:
+        return []
+    from catalog.load.read import iter_data_chunks
+    from catalog.load.text import to_text
+
+    covered = {
+        (str(item.get("column") or ""), str(item.get("when") or item.get("is") or ""))
+        for item in rule.conditions
+    }
+    found: list[str] = []
+    seen: set[str] = set()
+    for _headers, chunk in iter_data_chunks(path, rule, version):
+        for raw in chunk:
+            for column, when in {(item[0], item[1]) for item in covered}:
+                index = mapping.get(column)
+                if index is None or index >= len(raw):
+                    continue
+                value = to_text(raw[index], trim=rule.ignore_case_and_trim)
+                if value and (column, value) not in covered and value not in seen:
+                    found.append(value)
+                    seen.add(value)
+    return found
+
+
+def file_condition_values(path: Path, rule: DatasetRule, version: LayoutVersion, mapping: dict[str, int]) -> dict[str, str]:
+    from catalog.load.read import iter_data_chunks
+    from catalog.load.text import to_text
+
+    values: dict[str, str] = {}
+    wanted = {
+        str(item.get("column") or "")
+        for item in rule.conditions
+        if str(item.get("scope") or "row") == "file"
+    }
+    if not wanted:
+        return values
+    for _headers, chunk in iter_data_chunks(path, rule, version):
+        for raw in chunk:
+            for column in wanted:
+                if column in values:
+                    continue
+                index = mapping.get(column)
+                if index is None or index >= len(raw):
+                    continue
+                value = to_text(raw[index], trim=rule.ignore_case_and_trim)
+                if value:
+                    values[column] = value
+            if len(values) == len(wanted):
+                return values
+    return values
+
+
+def _sheet_with_matching_columns(path: Path, rule: DatasetRule) -> str | None:
+    from catalog.load.match import match_file
+    from catalog.load.read import choose_sheet_for_version
+
+    present = list_sheets(path)
+    for version in rule.versions:
+        for sheet in present:
+            if sheet in version.sheets:
+                continue
+            trial = LayoutVersion(version.id, [sheet], version.header_row, version.columns)
+            try:
+                headers, _count, rows = scan_for_sheet(path, trial)
+            except Exception:
+                continue
+            result = match_file(rule, headers, rows)
+            if result.version:
+                return sheet
+            _ = choose_sheet_for_version
+    return None
+
+
+def scan_for_sheet(path: Path, version: LayoutVersion):
+    from catalog.load.read import scan_version
+
+    return scan_version(path, version)
 
 
 def load_file(
@@ -180,9 +368,25 @@ def load_file(
     yes: bool = False,
     source_url: str = "",
     notes: str = "",
+    leave_out: bool = False,
 ) -> FileOutcome:
-    preview = preview_file(path, rule)
+    try:
+        file_date = require_file_date(file_date)
+    except ValueError as exc:
+        return FileOutcome(
+            file_name=path.name,
+            status="rejected",
+            reason=str(exc),
+            fix="Use a date and time in the form YYYY-MM-DD HH:MM:SS",
+            messages=[f"{path.name}: {exc}"],
+        )
+    preview = preview_file(path, rule, leave_out=leave_out)
     if preview.status == "rejected":
+        return preview
+    if preview.leftovers and not leave_out:
+        preview.status = "needs_leave_out"
+        preview.reason = "notes or calculations sit outside the table"
+        preview.fix = "Leave these cells out for this file"
         return preview
     fingerprint = fingerprint_of(path)
     try:
@@ -235,7 +439,8 @@ def load_file(
         else:
             matched = match_path(path, rule)
             version = _version_by_id(rule, matched.version or "")
-            written = write_chunks_then_commit(
+            rule._file_values = file_condition_values(path, rule, version, matched.mapping)
+            written, unmatched = write_chunks_then_commit(
                 rule,
                 matched.mapping,
                 iter_data_chunks(path, rule, version),
@@ -246,7 +451,9 @@ def load_file(
                 matched.version,
                 source_url,
                 notes,
+                json_left_out(preview),
             )
+            preview.unmatched_conditions = unmatched
     except Exception as exc:
         return FileOutcome(
             file_name=path.name,
@@ -263,11 +470,29 @@ def load_file(
         status=status,
         reason=reason,
         version=preview.version,
-        row_count=written,
+        row_count=preview.row_count,
+        rows_loaded=written,
         table_rows=table_rows,
         sheets=preview.sheets,
+        leftovers=preview.leftovers,
+        ignored_headers=preview.ignored_headers,
+        unmatched_conditions=preview.unmatched_conditions,
+        unused_sheets=preview.unused_sheets,
+        suggested_date=preview.suggested_date,
         messages=messages,
     )
+
+
+def json_left_out(preview: FileOutcome) -> str:
+    import json
+
+    payload = {
+        "headers": preview.ignored_headers,
+        "cells": preview.leftovers,
+    }
+    if not payload["headers"] and not payload["cells"]:
+        return ""
+    return json.dumps(payload, ensure_ascii=False)
 
 
 def preview_or_load(args) -> int:
@@ -310,8 +535,10 @@ def preview_or_load(args) -> int:
             outcome = load_file(path, rule, file_date, yes=bool(getattr(args, "yes", False)))
         for line in outcome.messages:
             print(line)
-        if outcome.status in {"rejected", "already_loaded"}:
+        if outcome.status in {"rejected", "already_loaded", "needs_leave_out"}:
             failed = True
+            if outcome.reason and outcome.reason not in " ".join(outcome.messages):
+                print(f"{outcome.file_name}: {outcome.reason}")
     return 1 if failed else 0
 
 

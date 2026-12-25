@@ -26,6 +26,8 @@ def changed_files(folder: Path) -> list[str]:
         raise GitHubSaveError("the rules folder is not a GitHub repo; expected a private clone")
     files = []
     for path in _porcelain_paths(result.stdout):
+        if path == "rules/.warehouse.json":
+            continue
         if path.startswith("rules/") or path.startswith("descriptions/"):
             files.append(path)
     return files

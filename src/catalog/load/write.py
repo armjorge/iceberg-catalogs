@@ -48,8 +48,12 @@ def business_columns(rule: DatasetRule) -> list[str]:
     names: list[str] = []
     for version in rule.versions:
         for column in version.columns:
-            if column.name not in names:
+            if column.name and column.name not in names and column.name != "needs_a_name":
                 names.append(column.name)
+    for condition in rule.conditions:
+        target = str(condition.get("write_column") or condition.get("target") or "")
+        if target and target not in names:
+            names.append(target)
     rule._business_columns = names
     return list(names)
 
@@ -69,8 +73,34 @@ def sheet_info_schema() -> Schema:
 
 
 def files_schema() -> Schema:
-    names = ("file_name", "file_date", "source_url", "notes", "fingerprint", "file_id")
+    names = ("file_name", "file_date", "source_url", "notes", "fingerprint", "file_id", "left_out")
     return _schema_for(list(names))
+
+
+def _table_exists(database: str, table: str) -> bool:
+    try:
+        load_named_table(database, table)
+        return True
+    except Exception as exc:
+        if is_missing_table(exc):
+            return False
+        raise
+
+
+def read_storage(rule: DatasetRule) -> tuple[str, str]:
+    database, table = split_dataset(rule.dataset)
+    if rule.stored_table:
+        info = rule.stored_info or (
+            "sheet_info" if rule.stored_table == "sheet_rows" else f"{rule.stored_table}_sheet_info"
+        )
+        return rule.stored_table, info
+    if table == "sheet_rows":
+        return "sheet_rows", "sheet_info"
+    if _table_exists(database, table):
+        return table, f"{table}_sheet_info"
+    if _table_exists(database, "sheet_rows") and not rule.stored_table:
+        return "sheet_rows", "sheet_info"
+    return table, f"{table}_sheet_info"
 
 
 def iceberg_aws_properties() -> dict[str, str]:
@@ -178,7 +208,8 @@ def _load_or_create(database: str, table: str, schema: Schema):
 def ensure_table(rule: DatasetRule):
     database, table = split_dataset(rule.dataset)
     if rule.schema == "read":
-        loaded = _load_or_create(database, "sheet_rows", table_schema(rule))
+        stored, _info = read_storage(rule)
+        loaded = _load_or_create(database, stored, table_schema(rule))
         return _evolve(loaded, list(READ_ROW_COLUMNS) + list(TRACE))
     loaded = _load_or_create(database, table, table_schema(rule))
     return _evolve(loaded, business_columns(rule) + list(TRACE))
@@ -200,13 +231,15 @@ def _evolve(table, names: list[str]):
 
 def ensure_sheet_info(rule: DatasetRule):
     database, _table = split_dataset(rule.dataset)
-    loaded = _load_or_create(database, "sheet_info", sheet_info_schema())
+    _stored, info = read_storage(rule)
+    loaded = _load_or_create(database, info, sheet_info_schema())
     return _evolve(loaded, list(READ_INFO_COLUMNS) + list(TRACE))
 
 
 def ensure_files_table(rule: DatasetRule):
     database, _table = split_dataset(rule.dataset)
-    return _load_or_create(database, "files", files_schema())
+    loaded = _load_or_create(database, "files", files_schema())
+    return _evolve(loaded, ["file_name", "file_date", "source_url", "notes", "fingerprint", "file_id", "left_out"])
 
 
 def load_named_table(database: str, table: str):
@@ -247,7 +280,7 @@ def originals_root() -> Path | None:
 
 def original_key(rule: DatasetRule, file_id: str, name: str) -> str:
     database, table = split_dataset(rule.dataset)
-    stored_table = "sheet_rows" if rule.schema == "read" else table
+    stored_table = read_storage(rule)[0] if rule.schema == "read" else table
     return f"originals/{initiative_of(database)}/{database}/{stored_table}/{file_id}/{name}"
 
 
@@ -335,6 +368,7 @@ def record_files_row(
     file_id: str,
     source_url: str = "",
     notes: str = "",
+    left_out: str = "",
 ) -> None:
     files = ensure_files_table(rule)
     files.append(
@@ -346,6 +380,7 @@ def record_files_row(
                 "notes": [notes],
                 "fingerprint": [fingerprint],
                 "file_id": [file_id],
+                "left_out": [left_out],
             }
         )
     )
@@ -362,7 +397,8 @@ def write_chunks_then_commit(
     version_id: str | None = None,
     source_url: str = "",
     notes: str = "",
-) -> int:
+    left_out: str = "",
+) -> tuple[int, list[str]]:
     loaded_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     table = ensure_table(rule)
     business = business_columns(rule)
@@ -372,11 +408,19 @@ def write_chunks_then_commit(
     parquet_paths: list[str] = []
     pending: list[dict[str, str]] = []
     written = 0
+    unmatched: list[str] = []
+    mapped = [mapping[name] for name in mapping]
     for _headers, chunk in chunks:
         for raw in chunk:
-            pending.append(
-                _row_dict(mapping, raw, business, dates, trim, file_name, file_date, loaded_at, file_id)
-            )
+            if mapped and all(
+                (raw[index] in (None, "") or str(raw[index]).strip() == "")
+                for index in mapped
+                if index < len(raw)
+            ):
+                continue
+            row = _row_dict(mapping, raw, business, dates, trim, file_name, file_date, loaded_at, file_id)
+            unmatched.extend(apply_conditions(row, rule, getattr(rule, "_file_values", None)))
+            pending.append(row)
             if len(pending) >= FILE_ROWS:
                 parquet_paths.append(_write_parquet(table, pending, names))
                 written += len(pending)
@@ -386,10 +430,42 @@ def write_chunks_then_commit(
         written += len(pending)
     _commit_parquet(table, parquet_paths, fingerprint, file_id, names)
     try:
-        record_files_row(rule, file_name, file_date, fingerprint, file_id, source_url, notes)
+        record_files_row(rule, file_name, file_date, fingerprint, file_id, source_url, notes, left_out)
     except Exception as exc:
         print(f"{file_name}: files table failed ({exc})")
-    return written
+    unique: list[str] = []
+    for item in unmatched:
+        if item not in unique:
+            unique.append(item)
+    return written, unique
+
+
+def apply_conditions(row: dict[str, str], rule: DatasetRule, file_values: dict[str, str] | None = None) -> list[str]:
+    unmatched: list[str] = []
+    file_values = file_values or {}
+    matched: set[str] = set()
+    sources = []
+    for condition in rule.conditions:
+        source = str(condition.get("column") or "")
+        target = str(condition.get("write_column") or condition.get("target") or "")
+        when = str(condition.get("when") or condition.get("is") or "")
+        write = str(condition.get("write") or condition.get("value") or "")
+        scope = str(condition.get("scope") or "row")
+        if source and source not in sources:
+            sources.append(source)
+        if target:
+            row.setdefault(target, "")
+        current = file_values.get(source, "") if scope == "file" else row.get(source, "")
+        if current == when and target:
+            row[target] = write
+            matched.add(source)
+    for source in sources:
+        current = row.get(source, "")
+        file_current = file_values.get(source, current)
+        value = file_current if any(str(item.get("scope") or "row") == "file" and str(item.get("column") or "") == source for item in rule.conditions) else current
+        if value and source not in matched:
+            unmatched.append(value)
+    return unmatched
 
 
 def write_schema_read(
@@ -474,6 +550,28 @@ def write_schema_read(
 
 def new_file_id() -> str:
     return uuid.uuid4().hex
+
+
+def correct_file_date(rule: DatasetRule, file_id: str, file_date: str) -> int:
+    from catalog.load.upload import require_file_date
+
+    file_date = require_file_date(file_date)
+    table = ensure_table(rule)
+    scanned = table.scan(row_filter=EqualTo("file_id", file_id)).to_arrow()
+    if scanned.num_rows == 0:
+        raise RuntimeError("that file is not in the table")
+    index = scanned.schema.get_field_index("file_date")
+    updated = scanned.set_column(index, "file_date", pa.array([file_date] * scanned.num_rows))
+    table.overwrite(updated, overwrite_filter=EqualTo("file_id", file_id))
+    files = ensure_files_table(rule)
+    file_rows = files.scan(row_filter=EqualTo("file_id", file_id)).to_arrow()
+    if file_rows.num_rows:
+        date_index = file_rows.schema.get_field_index("file_date")
+        files.overwrite(
+            file_rows.set_column(date_index, "file_date", pa.array([file_date] * file_rows.num_rows)),
+            overwrite_filter=EqualTo("file_id", file_id),
+        )
+    return scanned.num_rows
 
 
 def table_count_for_file(rule: DatasetRule, file_id: str) -> int:

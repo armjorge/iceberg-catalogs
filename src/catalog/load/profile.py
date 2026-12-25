@@ -85,6 +85,133 @@ def draft_from_file(path: Path, dataset: str, schema: str) -> dict:
     return draft_rule(path, dataset, schema)
 
 
+def _sheet_layout(path: Path, sheet: str) -> tuple[int, list[str], list[bool]]:
+    chosen = None if suffix_of(path) == ".csv" else sheet
+    rows = list(iter_raw_rows(path, chosen))
+    header_row = 1
+    best = -1
+    for index, row in enumerate(rows[:25], start=1):
+        filled = sum(1 for cell in row if cell not in (None, "") and str(cell).strip())
+        texty = sum(
+            1
+            for cell in row
+            if cell not in (None, "") and str(cell).strip() and not str(cell).strip().replace(".", "", 1).isdigit()
+        )
+        score = filled + texty
+        if score > best:
+            best = score
+            header_row = index
+    headers: list[str] = []
+    data_flags: list[bool] = []
+    for index, row in enumerate(rows, start=1):
+        if index == header_row:
+            headers = ["" if cell is None else str(cell) for cell in row]
+            data_flags = [False] * len(headers)
+            continue
+        if index > header_row:
+            if len(row) > len(data_flags):
+                data_flags.extend([False] * (len(row) - len(data_flags)))
+                headers.extend([""] * (len(row) - len(headers)))
+            for col, cell in enumerate(row):
+                if col < len(data_flags) and cell not in (None, "") and str(cell).strip():
+                    data_flags[col] = True
+    return header_row, headers, data_flags
+
+
+def _kept_headers(path: Path, sheet: str) -> tuple[int, list[str]]:
+    header_row, headers, data_flags = _sheet_layout(path, sheet)
+    kept = []
+    for col, header in enumerate(headers):
+        if header.strip() == "" and (col >= len(data_flags) or not data_flags[col]):
+            continue
+        kept.append(header)
+    return header_row, kept
+
+
+def _best_sheet(path: Path, preferred: tuple[str, ...] | None = None) -> str:
+    sheets = list_sheets(path)
+    chosen = sheets[0]
+    best = -1
+    for sheet in sheets:
+        _header_row, kept = _kept_headers(path, sheet)
+        key = tuple(item.strip() for item in kept)
+        score = 1000 if preferred and key == preferred else 0
+        score += sum(1 for header in kept if str(header).strip())
+        if score > best:
+            best = score
+            chosen = sheet
+    return chosen
+
+
+def draft_page_rule(paths: list[Path], dataset: str, schema: str) -> dict:
+    if not paths:
+        draft = {"dataset": dataset, "schema": schema, "ignore_case_and_trim": True}
+        if schema == "write":
+            draft["versions"] = {}
+        else:
+            draft["tables"] = []
+            _database, table = split_dataset(dataset)
+            draft["stored_table"] = table
+            draft["stored_info"] = f"{table}_sheet_info"
+        return {"draft": draft, "compare": []}
+    if schema == "read":
+        draft = draft_rule(paths[0], dataset, schema)
+        _database, table = split_dataset(dataset)
+        draft["stored_table"] = table
+        draft["stored_info"] = f"{table}_sheet_info"
+        return {"draft": draft, "compare": [], "inspect_files": [path.name for path in paths]}
+    layouts: list[dict] = []
+    compare: list[dict] = []
+    counts: dict[tuple[str, ...], int] = {}
+    for path in paths:
+        for sheet in list_sheets(path):
+            _header_row, kept = _kept_headers(path, sheet)
+            key = tuple(item.strip() for item in kept)
+            counts[key] = counts.get(key, 0) + 1
+    preferred = max(counts, key=counts.get) if counts else None
+    for path in paths:
+        sheet = _best_sheet(path, preferred)
+        header_row, kept = _kept_headers(path, sheet)
+        key = tuple(item.strip() for item in kept)
+        found = next((item for item in layouts if item["key"] == key), None)
+        if found is None:
+            layouts.append({"key": key, "headers": kept, "sheet": sheet, "header_row": header_row, "files": [path.name]})
+        else:
+            found["files"].append(path.name)
+            if sheet not in found.get("sheets", [found["sheet"]]):
+                found.setdefault("sheets", [found["sheet"]]).append(sheet)
+        compare.append({"file": path.name, "sheet": sheet, "headers": kept})
+    versions = {}
+    for index, layout in enumerate(layouts, start=1):
+        names: dict[str, int] = {}
+        columns = []
+        for header in layout["headers"]:
+            name = column_name(header)
+            needs_name = (not name) or (name in names)
+            if name:
+                names[name] = names.get(name, 0) + 1
+            columns.append(
+                {
+                    "name": "" if needs_name else name,
+                    "headers": [header] if header.strip() else [],
+                    "optional": False,
+                    "needs_name": needs_name or not name,
+                }
+            )
+        versions[f"v{index}"] = {
+            "sheets": layout.get("sheets") or [layout["sheet"]],
+            "header_row": layout["header_row"],
+            "columns": columns,
+        }
+    draft = {
+        "dataset": dataset,
+        "schema": "write",
+        "ignore_case_and_trim": True,
+        "versions": versions,
+    }
+    return {"draft": draft, "compare": compare}
+
+
 def save_draft(folder: Path, dataset: str, draft: dict) -> Path:
     split_dataset(dataset)
     return save_rule(folder, dataset, draft)

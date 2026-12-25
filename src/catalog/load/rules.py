@@ -34,6 +34,11 @@ class DatasetRule:
     schema: str
     ignore_case_and_trim: bool = True
     versions: list[LayoutVersion] = field(default_factory=list)
+    ignored_headers: list[str] = field(default_factory=list)
+    conditions: list[dict] = field(default_factory=list)
+    tables: list[dict] = field(default_factory=list)
+    stored_table: str | None = None
+    stored_info: str | None = None
 
 
 def split_dataset(dataset: str) -> tuple[str, str]:
@@ -44,6 +49,12 @@ def split_dataset(dataset: str) -> tuple[str, str]:
 
 
 def initiative_of(database: str) -> str:
+    from catalog.load.initiatives import initiative_for_database
+    from catalog.load.settings import read_rules_folder
+
+    mapped = initiative_for_database(read_rules_folder(), database)
+    if mapped:
+        return mapped
     return database.split("_", 1)[0]
 
 
@@ -86,6 +97,11 @@ def load_rule(folder: Path, dataset: str) -> DatasetRule:
         schema=str(raw["schema"]),
         ignore_case_and_trim=True if trim is None else bool(trim),
         versions=versions,
+        ignored_headers=[str(item) for item in (raw.get("ignored_headers") or [])],
+        conditions=list(raw.get("conditions") or []),
+        tables=list(raw.get("tables") or []),
+        stored_table=raw.get("stored_table"),
+        stored_info=raw.get("stored_info"),
     )
 
 
@@ -111,5 +127,7 @@ def list_rule_datasets(folder: Path) -> list[str]:
         return []
     found: list[str] = []
     for path in sorted(rules.glob("*/*.yml")):
+        if path.name == "initiatives.yml":
+            continue
         found.append(f"{path.parent.name}.{path.stem}")
     return found

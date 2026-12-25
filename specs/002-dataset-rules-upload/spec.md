@@ -1,4 +1,4 @@
-# Feature Specification: Dataset Rules, Uploads, Docs, Page, and Fivetran
+# Feature Specification: Dataset Rules, Uploads, Docs, Page, and Query
 
 **Feature Branch**: `002-dataset-rules-upload`
 
@@ -6,7 +6,7 @@
 
 **Status**: Draft
 
-**Input**: User description: "Expand specs/002-dataset-rules-upload/spec.md to cover everything left in sections 4.2, 4.3, 4.4, 4.5 and 4.7 of docs/blueprint.md. Stay on the current branch, don't create a new feature, and keep FR-001 to FR-019 and FR-021 to FR-027. Replace FR-020 and every line that puts these parts out of scope. Only warehouse connections (4.6) stay out."
+**Input**: Finish the local catalog app so a person can create a dataset, upload real files, and query them from MotherDuck without scripts or manual fixes. Update this spec to match that prompt. Replace FR-020: MotherDuck is now in scope, other warehouses come later. Leave out inbox load, Fargate, per-dataset upload addresses, 30-day cleanup, the online page, and Fivetran.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -43,54 +43,57 @@ counts, trace columns, unchanged originals, and stop reasons.
 
 ---
 
-### User Story 2 - The rest of loading (Priority: P2)
+### User Story 2 - The rest of loading that the page needs (Priority: P2)
 
-The same load runs when a file reaches the inbox. Large files still
-load completely. A dataset can use schema on read, conditions, a later
-file-date correction, source URL and notes, and an upload-only
-permission for one dataset. Descriptions, a data dictionary, and tags
-explain and find tables. A dataset can move between schema on write and
-schema on read after a reload and a row-count compare.
+A dataset can use schema on read, conditions, a later file-date
+correction, source URL and notes, and a choice to leave notes outside
+the table. Descriptions, a data dictionary, and tags explain and find
+tables. A dataset can move between schema on write and schema on read
+after a reload and a row-count compare. Inbox load, large-file Fargate,
+upload-only addresses, and 30-day cleanup stay later.
 
 **Why this priority**: P1 already loads fixed-column files. This part
-adds the remaining load, docs, and tag work without the web page.
+adds the remaining load, docs, and tag work the page needs.
 
-**Independent Test**: Load a synthetic inbox file, a schema-on-read
-example, a conditioned file, and save a description and tags. Confirm
-counts, cell values, alerts, and that a one-dataset upload permission
-cannot write to another dataset.
+**Independent Test**: Load a schema-on-read synthetic example, a
+conditioned file, a file with notes outside the table, and save a
+description and tags. Confirm counts, cell values, and that a later
+file-date correction does not upload the file again.
 
 **Acceptance Scenarios**:
 
-1. **Given** a valid file in the dataset inbox, **When** the loader
-   runs, **Then** it applies the same load rules as computer upload.
-2. **Given** a schema-on-read synthetic file, **When** it loads,
-   **Then** every cell value is kept, with one row per sheet row.
-3. **Given** a condition value with no matching condition, **When** the
-   file loads, **Then** an alert is sent.
-4. **Given** a loaded file, **When** the person corrects `file_date`,
+1. **Given** a schema-on-read synthetic file, **When** it loads,
+   **Then** every cell value is kept, with one row per sheet row, in
+   that dataset's own tables.
+2. **Given** a condition value with no matching condition, **When** the
+   file is previewed or loaded, **Then** the unmatched values are listed.
+3. **Given** a loaded file, **When** the person corrects `file_date`,
    **Then** the date changes and the file is not uploaded again.
-5. **Given** descriptions and tags, **When** a person filters by two
+4. **Given** descriptions and tags, **When** a person filters by two
    tags, **Then** the result lists tables that have both tags, even in
    different databases.
+5. **Given** notes or a leftover column outside the table, **When** the
+   person chooses to leave those cells out, **Then** the original stays
+   complete and the omitted cells are recorded.
 
 ---
 
-### User Story 3 - Private web page (Priority: P3)
+### User Story 3 - Local catalog page (Priority: P3)
 
-A person uses the catalog, upload, schema, descriptions, and tags from
-a browser. The page runs locally first, on the operator computer, with
-the current `aws login` session and the saved rules folder. The online
-version comes later. The page uses the P1 and P2 load and rule logic.
-It does not keep a second copy of that logic.
+A person uses the catalog, upload, new dataset, schema, descriptions,
+tags, and MotherDuck query from a browser. The page runs locally on the
+operator computer, with the current `aws login` session and the saved
+rules folder. The page uses the P1 and P2 load and rule logic. It does
+not keep a second copy of that logic. The online page, Fivetran, inbox
+load, and script upload addresses are not shown.
 
-**Why this priority**: Computer and inbox loads work first. The page
-is another way to do the same work. The local page comes before the
-online page.
+**Why this priority**: Computer loads work first. The page is the way
+to create datasets, upload many files, and query them.
 
-**Independent Test**: Start the local page, upload a synthetic file to
-one initiative, and confirm it never appears in another. Confirm schema,
-descriptions, and tags can be edited from the page.
+**Independent Test**: Start the local page, create an initiative and
+dataset, upload synthetic files to one initiative, and confirm they
+never appear in another. Confirm schema, descriptions, tags, date
+correction, and MotherDuck setup can be done from the page.
 
 **Acceptance Scenarios**:
 
@@ -99,36 +102,14 @@ descriptions, and tags can be edited from the page.
    appears in another initiative.
 2. **Given** the Schema, Descriptions, and Catalog screens, **When** the
    person edits a rule, a description, or tags, **Then** the change is
-   saved in the private rules folder, and Save to GitHub opens a pull
-   request with history.
+   saved in the private rules folder, and Save to GitHub includes
+   initiatives, rules, descriptions, and tags.
 3. **Given** a dataset, **When** the person opens Upload, **Then** the
-   page always shows the initiative and dataset that receive the files.
-
----
-
-### User Story 4 - Connect Fivetran, optional (Priority: P4)
-
-A person connects Fivetran so its tables land in the same catalog.
-Those tables keep Fivetran trace values, can have tags and
-descriptions, and cannot be written by the file loader.
-
-**Why this priority**: File loading, docs, and the page work without
-Fivetran. This part is optional.
-
-**Independent Test**: Connect a synthetic or small Fivetran source and
-confirm the tables appear in the catalog, can be found by tags, and
-that the Fivetran role cannot write outside its prefix.
-
-**Acceptance Scenarios**:
-
-1. **Given** a ready bucket, **When** the person connects Fivetran and
-   the first sync finishes, **Then** the tables are in the catalog and
-   a count matches the source.
-2. **Given** those tables, **When** the person filters by tags,
-   **Then** the Fivetran tables appear next to tables loaded from
-   files.
-3. **Given** the Fivetran role, **When** it writes outside its prefix,
-   **Then** the write is refused.
+   page always shows the initiative, database, and final table that
+   receive the files.
+4. **Given** shared databases, **When** the person connects MotherDuck,
+   **Then** one AWS user can read only those databases, and Copy setup
+   puts the SQL on the clipboard without showing or saving the key.
 
 ---
 
@@ -136,9 +117,10 @@ that the Fivetran role cannot write outside its prefix.
 
 - What happens when the dataset has no rule? Upload stops and writes
   nothing for that dataset.
+- What happens when schema on write has no columns? The catalog shows
+  "Needs columns" and upload is refused.
 - What happens when a file type is not xlsx, xlsb, or csv? That file
-  stops with a clear reason. Other supported files in the folder still
-  load.
+  stops with a clear reason. Other supported files still load.
 - What happens when ignore case and trim is off? ` Item code ` and
   `ITEM CODE` do not land in the same column unless both names are
   saved on the rule.
@@ -148,26 +130,31 @@ that the Fivetran role cannot write outside its prefix.
 - What happens when a version is missing a month or other optional
   header that the rule still knows? The column is empty for that file.
 - What happens when two files are uploaded together? Neither file loses
-  or duplicates the other's rows.
+  or duplicates the other's rows. The page sends files one at a time.
 - What happens when the person declines a second load of the same file?
   The table stays as it was.
-- What happens when `--file-date` is missing? Upload stops and writes
-  nothing.
+- What happens when a file date is missing or not `YYYY-MM-DD HH:MM:SS`?
+  The page, the API, and the load path reject it.
 - What happens when an Excel file has several sheets? Only the sheet
-  named in the rule is read. If that sheet is missing, the file stops
-  with a clear reason.
+  named in the rule is read. If the columns match but the sheet name is
+  different, the page offers to add a version for that sheet. Other
+  sheets are shown as "not loaded".
 - What happens when a file has a header that the rule doesn't know? The
-  file matches no version and stops, and the reason names the header.
-- What happens when an inbox file arrives without a file date? The date
-  in its name is used, then the upload time.
-- What happens when a folder is empty? Upload reports that there is
-  nothing to load and writes nothing.
+  page offers to add it as a new optional column, use it as another
+  name for an existing column, or leave it out.
+- What happens when a draft header is `%` or two headers give the same
+  name? The draft keeps going and marks the column "Needs a name".
+- What happens when a column has no header and no data? It is ignored.
+- What happens when notes sit outside the table? The page shows the
+  exact cells and values and asks before leaving them out.
+- What happens when a database already has tables? It cannot move to
+  another initiative, and the page explains why.
 - What happens when a database is saved with no tag? The save is
   refused.
 - What happens when a tag is renamed or deleted? Every table that uses
   it is updated, after the count of those tables is shown.
-- What happens when a large file would exceed the short loader time
-  limit? It still loads completely, and the load time is recorded.
+- What happens when MotherDuck is given a database that was not shared?
+  Reading and writing that database are both denied.
 
 ## Requirements *(mandatory)*
 
@@ -207,11 +194,22 @@ that the Fivetran role cannot write outside its prefix.
 - **FR-017**: Computer upload MUST use the current `aws login` session.
   If there is none, it MUST say so and stop.
 - **FR-018**: When a file reaches the dataset inbox, the loader MUST
-  apply the same load rules as computer upload.
+  apply the same load rules as computer upload. Inbox wiring stays
+  later and is not shown on the page.
 - **FR-019**: Public examples MUST use only synthetic data. The public
   example dataset is `retail_logistics.orders`, with more than one
   layout so versions can be tested.
-- **FR-020**: This feature MUST NOT implement warehouse connections.
+- **FR-020**: MotherDuck MUST be in scope. Other warehouses come later.
+  After a confirm, the app MUST create one AWS user that can only read
+  the chosen databases in Glue and their files under `warehouse/`. That
+  user MUST NOT write, and MUST NOT read `originals/`, other databases'
+  files, or other databases' tables. Copy setup MUST put the MotherDuck
+  SQL on the clipboard and MUST never show, log, or save the key. The
+  key MAY be replaced. The page MUST say that MotherDuck needs DuckDB
+  1.5.2 or later, and that the cell with the key must be deleted after
+  running it. Every table page MUST offer Copy query with the full
+  table name, real columns, a count per file and `file_date`, and the
+  DETACH and ATTACH lines needed to see new tables.
 - **FR-021**: A failed load MUST leave no partial rows from that file.
 - **FR-022**: Two files loaded together MUST NOT lose or duplicate
   rows.
@@ -220,123 +218,164 @@ that the Fivetran role cannot write outside its prefix.
   headers.
 - **FR-024**: A version MUST mark which columns are optional. A missing
   optional column MUST be empty. A missing required column or an unknown
-  header MUST mean that the file does not match that version.
-- **FR-025**: `file_date` MUST hold a date and a time. `now` MUST use the
-  current date and time. A date given without a time MUST use 00:00.
+  header MUST mean that the file does not match that version, unless
+  the rule already leaves that header out.
+- **FR-025**: `file_date` MUST hold a date and a time. The page MUST
+  use a date and time picker, never free text. The stored value MUST
+  be `YYYY-MM-DD HH:MM:SS`. The page, the API, and the load path MUST
+  reject any other value. The page MUST suggest the date in the file
+  name, including Spanish months. Otherwise it MUST use today and the
+  current time. CLI `now` still means the current date and time, and a
+  CLI date without a time still uses 00:00:00.
 - **FR-026**: For an inbox file, `file_date` MUST come from the
   `file-date` value sent with the file, then the date in its name, then
-  the upload time. The load log MUST record which one was used.
+  the upload time. The load log MUST record which one was used. Inbox
+  wiring stays later.
 - **FR-027**: Values MUST become text in one fixed way: dates as
   `YYYY-MM-DD`, with the time only when the cell has one, whole numbers
   without `.0`, and codes stored as text with their leading zeros.
 - **FR-028**: A file over the short loader time limit MUST still load
-  completely, and the load time MUST be recorded.
+  completely, and the load time MUST be recorded. Fargate wiring stays
+  later.
 - **FR-029**: A schema-on-read dataset MUST store one row per sheet
-  row in `sheet_rows`, with `sheet`, `row_number`, and `cells` keyed by
-  column letter, and MUST keep header rows and merged cells in
-  `sheet_info`. Ignore case and trim MUST NOT apply to schema on read.
-- **FR-030**: `catalog profile <file>` MUST draft a rule. For schema on
-  read it MUST also suggest table ranges, header rows, and data rows.
-  The person MUST confirm or correct that draft before it is saved.
+  row, with `sheet`, `row_number`, and `cells` keyed by column letter,
+  and MUST keep header rows and merged cells in a sheet-info table.
+  New datasets MUST create `<table>` and `<table>_sheet_info`. The
+  first tables, named `sheet_rows` and `sheet_info`, MUST keep
+  working with no migration. Ignore case and trim MUST NOT apply to
+  schema on read.
+- **FR-030**: The page MUST draft a rule from optional sample files.
+  Several sample files MUST be compared and MUST draft one version per
+  layout. For schema on write, a header that does not make a name, or
+  two headers that give the same name, MUST mark the column
+  "Needs a name" and MUST NOT stop the draft. Schema on read MUST show
+  sample rows as a grid with column letters and row numbers. Table
+  positions are optional notes and MUST NOT change what gets loaded.
+  An empty last row means "to the end of the sheet" and is the default.
+  CLI profile stays as it is.
 - **FR-031**: A rule MAY define conditions from another column, for a
-  whole file or per row. The original column MUST stay beside the
-  result. A value with no condition MUST raise an alert.
+  whole file or per row, with simple "when column X is A, write B"
+  rows. The original column MUST stay beside the result. A value with
+  no condition MUST be listed in the preview and the result.
 - **FR-032**: A dataset MUST be able to move between schema on write
   and schema on read by replaying originals into a new table, comparing
-  row counts, and then switching.
+  row counts per file, and switching only after a confirm. The old
+  table MUST never be dropped.
 - **FR-033**: `file_date` MUST be correctable later without uploading
   the file again.
 - **FR-034**: A file MAY carry an optional source URL and notes.
-- **FR-035**: Each dataset MUST have its own upload address. A script
-  with upload-only permission for one dataset MUST be refused when it
-  writes to another, and MUST NOT read or delete.
+- **FR-035**: Each dataset MAY have its own upload address later. That
+  address and script access are not shown until they are built.
 - **FR-036**: Each database and table MUST have a description page and
   a data dictionary. A short plain-text form MUST appear on the catalog
   descriptions. The full text MUST be queryable from `catalog_docs` of
-  that database. A schema-on-read description MUST record table ranges,
-  header rows, data rows, skipped rows or columns, and column blocks.
+  that database. A schema-on-read description MUST record optional
+  table positions.
 - **FR-037**: Every database MUST have at least one tag. A table MUST
   use its database tags plus its own. Tag match MUST ignore case and
   outer spaces. Filtering by several tags MUST support all or any,
   across initiatives. Tags MUST NOT grant or remove access. Renaming or
   deleting a tag MUST update every table that uses it after showing how
   many there are.
-- **FR-038**: The web page MUST run locally first, started by
-  `catalog-app` on `127.0.0.1`, using the current `aws login` session
-  and the saved rules folder. If the login has expired or the rules
-  folder is missing, the page MUST say so and show the exact fix. The
-  page MUST accept requests only from its own origin, checking the Host
-  header and a random token for each run. It MUST cover catalog,
-  upload, schema, descriptions, and tags. Upload MUST show which
-  initiative and dataset receive the files. A file uploaded to one
-  initiative MUST never appear in another. The page MUST reuse the P1
-  and P2 load and rule logic, with no second copy of that logic. Rule
-  and description changes MUST stay in the private rules folder. Save
-  to GitHub MUST show the changes, then open a pull request from a new
-  branch based on `origin/main`, without touching the current branch
-  and without pushing to `main` or merging. Publish descriptions MUST
-  be a separate confirmed action. The online page, with private
-  sign-in, comes later. Large online uploads MUST go to storage in
-  parts.
-- **FR-039**: Fivetran connect MUST be optional. The person MUST paste
-  the External ID, receive the values to paste in Fivetran, choose
-  initiative, schema name, and tags, and after the first sync the app
-  MUST check that the tables are in the catalog. The Fivetran role MUST
-  write only its prefix and its own databases. File loading MUST NOT
-  write that prefix. Fivetran rows MUST carry `_fivetran_synced`.
-  Catalog MUST mark those tables as Fivetran and MUST NOT offer upload
-  for them.
-- **FR-040**: Tests MUST be split into groups `setup`, `rules`, `load`,
-  `docs and tags`, `web`, and `fivetran`. One file MUST list which
-  paths belong to each group. A test MUST NOT rerun if the code it
-  covers did not change.
+- **FR-038**: The web page MUST run locally, started by `catalog-app`
+  on `127.0.0.1`, using the current `aws login` session and the saved
+  rules folder. If the login has expired or the rules folder is
+  missing, the page MUST say so and show the exact fix. The page MUST
+  accept requests only from its own origin, checking the Host header
+  and a random token for each run. It MUST cover catalog, upload,
+  new dataset, schema, descriptions, tags, and MotherDuck. Upload MUST
+  show which initiative, database, and table receive the files. A file
+  uploaded to one initiative MUST never appear in another. The page
+  MUST reuse the P1 and P2 load and rule logic, with no second copy of
+  that logic. Rule, initiative, and description changes MUST stay in
+  the private rules folder. Save to GitHub MUST show the changes, then
+  open a pull request from a new branch based on `origin/main`,
+  without touching the current branch and without pushing to `main` or
+  merging. Publish descriptions MUST be a separate confirmed action.
+  The online page comes later. The page MUST NOT show a button for a
+  part that is not built.
+- **FR-039**: Fivetran connect stays out of this run and MUST NOT
+  appear on the page.
+- **FR-040**: Tests MUST be split into groups `init`, `check`,
+  `deploy`, `terraform`, `templates`, `rules`, `load`, `docs and tags`,
+  `web`, and `fivetran`. One file MUST list which paths belong to each
+  group. A test MUST NOT rerun if the code it covers did not change.
 - **FR-041**: `scripts/test_changed.py` MUST hash each group's code and
   tests, run only the groups whose hash changed since their last pass,
   and say which groups it skipped. A failed group MUST never count as
   passed.
-- **FR-042**: The `setup` group MUST run only if `src/catalog/init`,
-  `check`, `deploy`, `aws.py`, `policies.py`, `terraform.py`,
-  `infra/terraform`, `templates`, or its own tests change. Changing
-  `cli.py` MUST run only the fast command tests.
+- **FR-042**: The setup groups MUST run only if their own code or
+  tests change. Changing `cli.py` MUST run only the fast command tests.
 - **FR-043**: GitHub MUST run `scripts/test_changed.py` on pull
   requests and on demand, and MUST NOT run it again on push or after
   the merge. Passed hashes MUST be kept in the Actions cache.
-- **FR-044**: When the `setup` group runs, it MUST run in parallel,
-  with a separate fake AWS and temporary folder per worker. New tests
-  MUST use small synthetic files and a fake AWS in memory. They MUST
-  never run a real infrastructure apply. New infrastructure MUST be
-  checked with validate and mocked tests.
-- **FR-045**: Any change outside the `setup` group MUST finish testing
+- **FR-044**: When a setup group runs, it MUST run in parallel, with a
+  separate fake AWS and temporary folder per worker. New tests MUST
+  use small synthetic files and a fake AWS in memory. They MUST never
+  run a real infrastructure apply.
+- **FR-045**: Any change outside the setup groups MUST finish testing
   in under 2 minutes. While implementing, only the current task's tests
-  MUST run, then `scripts/test_changed.py` once at the end of each
-  part. The full suite MUST never run.
-- **FR-046**: Old table versions MUST be removed after 30 days, with the
-  same row counts before and after. Originals MUST never be removed. This
-  belongs to P2.
+  MUST run, then `scripts/test_changed.py` once at the end. The full
+  suite MUST never run.
+- **FR-046**: Old table versions MAY be removed after 30 days later.
+  This run MUST NOT add that cleanup.
 - **FR-047**: A group's paths MUST include the shared code it uses, so a
-  change in rules also runs the load tests. The `setup` code on `main`
+  change in rules also runs the load tests. The setup code on `main`
   already passed, so its current hash MUST be saved as passed without
   running it.
+- **FR-048**: Initiatives MUST be saved in `rules/initiatives.yml` in
+  the private rules folder, with a name and databases. A database
+  belongs to one initiative. An unlisted database keeps the earlier
+  name-prefix behavior. Loading, original file paths, the Catalog, and
+  every screen MUST use this one source. Existing tables and originals
+  stay where they are. A database with tables MUST NOT move to another
+  initiative, and the page MUST explain why.
+- **FR-049**: New dataset MUST start empty. Initiative is a list with
+  "Create new initiative". Database is a list for that initiative with
+  "Create new database". Table is a text field. Names MUST use
+  lowercase letters, numbers, and underscores, with problems next to
+  the field. Sample files are optional. Without a sample, the dataset
+  can be saved and columns added by hand or from a sample later. If
+  the dataset exists, the page MUST ask before replacing its rule.
+- **FR-050**: Notes or calculations outside the table MUST show the
+  exact cells and values. The page MUST offer "Leave these cells out"
+  for that file and MUST never leave anything out without asking. Rows
+  where every column of the rule is empty are not data rows. The
+  original stays complete, and what was left out is recorded in the
+  files table.
+- **FR-051**: Upload MUST check files automatically after they are
+  added, show "Checking files...", and offer "Check again". The load
+  button MUST say "Load N files". While it is off, it MUST look off
+  and say why. Files MUST be sent one at a time, with the file number,
+  name, current step, time elapsed, and each result. Double clicks
+  MUST be prevented. Finish with "Open table".
+- **FR-052**: Every button MUST give a visible response next to the
+  button. Old messages MUST clear when the person changes screens or
+  starts something new. Save buttons MUST say "Save". Selected options
+  MUST be the highlighted ones. Summaries MUST be readable, not JSON.
+  The page MUST never scroll sideways.
 
 ### Key Entities
 
+- **Initiative list**: Names and databases saved in
+  `rules/initiatives.yml`.
 - **Dataset rule**: The private-project rule for one table, including
-  schema mode, versions or sheet ranges, header names, conditions, and
-  ignore case and trim.
+  schema mode, versions or table positions, header names, ignored
+  headers, conditions, and ignore case and trim.
 - **Layout version**: One recognized header set, such as v1 or v2.
-- **Upload request**: The files or folder, the dataset name, the file
-  date, and whether the run is a preview.
+- **Upload request**: The files, the dataset name, the file date, and
+  whether leftover cells may be left out.
 - **Source file**: One xlsx, xlsb, or csv file, with a fingerprint,
   optional source URL and notes, and an unchanged original.
 - **Loaded row**: One table row from a file, with business columns as
   text and the four trace values. A schema-on-read row keeps sheet,
   row number, and cells.
 - **Load result**: For each file, the matched version or stop reason,
-  the file row count, and the rows in the table.
+  the file row count, the rows loaded, and the rows in the table.
 - **Description and tags**: The page, data dictionary, and tags used to
   explain and find a database or table.
-- **Fivetran connection**: Optional tables written by Fivetran into the
-  same catalog, marked as Fivetran.
+- **Warehouse connection**: MotherDuck read access for chosen
+  databases, through one AWS user.
 
 ## Success Criteria *(mandatory)*
 
@@ -358,43 +397,33 @@ that the Fivetran role cannot write outside its prefix.
 - **SC-007**: With ignore case and trim on, ` Item code ` and
   `ITEM CODE` land in the same column without an extra saved header
   name. With it off, they do not.
-- **SC-008**: An inbox file that uses the same rule loads with the same
-  row-count and stop results as a computer upload of that file.
-- **SC-009**: A schema-on-read synthetic example keeps 100% of cell
+- **SC-008**: A schema-on-read synthetic example keeps 100% of cell
   values.
-- **SC-010**: A person new to a dataset can tell what one row means and
+- **SC-009**: A person new to a dataset can tell what one row means and
   what to watch out for from the description alone, without opening a
   file.
-- **SC-011**: A file uploaded on the local page to one initiative
-  appears in 0 other initiatives. The online page is a later step.
-- **SC-012**: After Fivetran connect, one small source appears in the
-  catalog and its row count matches the source.
-- **SC-013**: A change outside the setup group finishes
+- **SC-010**: A file uploaded on the local page to one initiative
+  appears in 0 other initiatives.
+- **SC-011**: A person can create a dataset, upload files, correct a
+  date, and copy a MotherDuck query without scripts or manual fixes.
+- **SC-012**: A MotherDuck user for one shared database is denied when
+  it reads or writes a database that was not shared.
+- **SC-013**: A change outside the setup groups finishes
   `scripts/test_changed.py` in under 2 minutes.
 
 ## Assumptions
 
 - Step 1 infrastructure is already in place: storage, catalog, inbox,
   loader, and alerts.
-- Rules, descriptions, and tags stay in the private project. Public
-  docs and tests use only synthetic examples.
+- Rules, initiatives, descriptions, and tags stay in the private
+  project. Public docs and tests use only synthetic examples.
 - `--file-date` is required for a computer upload. `now` means the date
-  and time of the upload. A calendar date is stored at 00:00 unless a
-  time is given.
+  and time of the upload. A calendar date is stored at 00:00:00 unless
+  a time is given. The page always stores `YYYY-MM-DD HH:MM:SS`.
 - Computer upload can ask for a yes before loading the same file again.
-  An inbox load does not reload a duplicate unless a yes was already
-  given for that file.
 - Removing a column in a later version affects new files only.
 - Business columns stored as text, and region `us-east-1`, remain
   proposed defaults from the constitution.
-- Items marked proposed in blueprint sections 4.2, 4.3, 4.4, 4.5, and
-  4.7 are the defaults: trimmed text keeps case; the original column
-  stays beside a condition result; profile suggestions are saved with
-  the description after confirmation; schema-on-read ranges live with
-  the description and in `sheet_info`; database tags are also saved on
-  the catalog database, up to 50; page saves use a private-project
-  writer that can change only that project; Fivetran connect can start
-  from the page or from `catalog connect fivetran`.
-- Warehouse connections stay out of this feature.
-- A later Fivetran API key for destination status stays out until that
-  later step is chosen.
+- Inbox load, Fargate, per-dataset upload addresses, 30-day cleanup,
+  the online page, and Fivetran stay later and are not shown.
+- Other warehouse connections come after MotherDuck.

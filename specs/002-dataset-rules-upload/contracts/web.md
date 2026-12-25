@@ -1,6 +1,6 @@
 # Web Contract
 
-The page runs locally first. The online version comes later.
+The page runs locally. The online version comes later.
 
 ## Local page
 
@@ -17,26 +17,40 @@ Requests must come from the page itself: the Host header must be
 without the token is refused.
 
 Screens: Catalog, Upload, New dataset, Schema on write, Schema on read,
-Descriptions and tags.
+Descriptions and tags, table, Connect a warehouse.
 
-- Upload always shows the initiative and dataset that receive the files
-- Preview runs before load and writes nothing
-- Load happens only after a confirm
+- Initiatives come from `rules/initiatives.yml`
+- New dataset starts empty and validates names next to each field
+- Upload always shows the initiative, database, and table that receive
+  the files
+- Files are checked automatically after they are added
+- File dates use a date and time picker and are stored as
+  `YYYY-MM-DD HH:MM:SS`
+- Preview and check write nothing
+- Load happens one file at a time, after a confirm, with "Load N files"
 - A file uploaded to one initiative never appears in another
 - One bad file does not stop the others
 - A file never loads in part
+- Leftover cells are left out only after the person asks
+- A loaded file date can be corrected without uploading again
 - The API calls `src/catalog/load/`. It does not copy load logic
 - Rules stay in `rules/<database>/<table>.yml`
 - Descriptions stay in `descriptions/<database>/`
-- Save to GitHub shows the changes, then opens a pull request from a
-  new branch based on `origin/main`, using a temporary worktree
+- Save to GitHub shows initiatives, rules, descriptions, and tags, then
+  opens a pull request from a new branch based on `origin/main`, using
+  a temporary worktree
 - Publish descriptions writes the short text to Glue and the full text
   to `catalog_docs`, after a confirm
+- Connect a warehouse shares chosen databases with MotherDuck
+- Copy setup puts SQL on the clipboard and never shows or saves the key
+- Every table page has Copy query
 - The app never deletes tables, files, or originals
 - The page never shows a button for something that is not built
+- Every button shows working, done, or error next to the button
 
 ## Online page, later
 
 The online page is a later step: private S3 + CloudFront, HTTP API,
 Lambda, Cognito, and one Secrets Manager secret for the GitHub App
-writer. Large online uploads go to S3 in parts.
+writer. Large online uploads go to S3 in parts. Inbox load, Fivetran,
+and script upload addresses stay later.

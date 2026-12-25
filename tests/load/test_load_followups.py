@@ -125,7 +125,7 @@ def test_schema_on_read_upload_against_moto_s3_and_glue(
     code = _upload(sample, moto_aws["rules"], dataset="health_demand.demand")
     text = capsys.readouterr().out
     assert code == 0, text
-    table = write_mod.load_named_table("health_demand", "sheet_rows")
+    table = write_mod.load_named_table("health_demand", "demand")
     assert table.location().startswith("s3://")
     assert table.scan().to_arrow().num_rows == 2
     assert "2 rows" in text

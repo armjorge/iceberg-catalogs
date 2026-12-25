@@ -57,7 +57,7 @@ def test_file_for_one_initiative_never_reaches_another(client: TestClient, tmp_p
         loaded = client.post(
             "/api/stage-load",
             headers={"X-Catalog-Token": "test-token"},
-            data={"dataset": "retail_logistics.orders", "confirm": "true", "payload": '[{"file_date":"now"}]'},
+            data={"dataset": "retail_logistics.orders", "confirm": "true", "payload": '[{"file_date":"2026-12-24 12:00:00"}]'},
             files=[("files", ("orders.csv", handle, "text/csv"))],
         )
     assert loaded.status_code == 200
@@ -86,7 +86,7 @@ def test_partial_load_is_impossible(client: TestClient, tmp_path: Path):
             data={
                 "dataset": "retail_logistics.orders",
                 "confirm": "true",
-                "payload": '[{"file_date":"now"},{"file_date":"now"}]',
+                "payload": '[{"file_date":"2026-12-24 12:00:00"},{"file_date":"2026-12-24 12:00:00"}]',
             },
             files=[
                 ("files", ("bad.csv", bad_handle, "text/csv")),
@@ -107,7 +107,7 @@ def test_load_without_confirm_writes_nothing(client: TestClient, tmp_path: Path)
     refused = client.post(
         "/api/load",
         headers={"X-Catalog-Token": "test-token"},
-        json={"dataset": "retail_logistics.orders", "confirm": False, "files": [{"path": str(sample), "file_date": "now"}]},
+        json={"dataset": "retail_logistics.orders", "confirm": False, "files": [{"path": str(sample), "file_date": "2026-12-24 12:00:00"}]},
     )
     assert refused.status_code == 400
     try:
@@ -136,7 +136,7 @@ def _load_csv(
         loaded = client.post(
             "/api/stage-load",
             headers={"X-Catalog-Token": "test-token"},
-            data={"dataset": dataset, "confirm": "true", "payload": '[{"file_date":"now"}]'},
+            data={"dataset": dataset, "confirm": "true", "payload": '[{"file_date":"2026-12-24 12:00:00"}]'},
             files=[("files", (name, handle, "text/csv"))],
         )
     assert loaded.status_code == 200, loaded.text

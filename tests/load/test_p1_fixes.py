@@ -283,8 +283,7 @@ def test_bad_headers_stop_with_a_clear_reason(
 ):
     identical = _csv(tmp_path / "dup.csv", ["Order ID", "Order ID", "Item code"], [["1", "2", "A"]])
     same_column = _csv(tmp_path / "alias.csv", ["Order ID", "order_id", "Item code"], [["1", "2", "A"]])
-    nameless = _csv(tmp_path / "blank.csv", ["Order ID", "Item code", ""], [["1", "A", "hidden"]])
-    for sample in (identical, same_column, nameless):
+    for sample in (identical, same_column):
         code = main(
             [
                 "upload",
@@ -300,6 +299,34 @@ def test_bad_headers_stop_with_a_clear_reason(
         assert code != 0
         assert "header" in text or "column" in text
         assert "unknown headers" not in text
+    nameless = _csv(tmp_path / "blank.csv", ["Order ID", "Item code", ""], [["1", "A", "hidden"]])
+    preview = main(
+        [
+            "upload",
+            str(nameless),
+            "--dataset",
+            "retail_logistics.orders",
+            "--rules",
+            str(rules_root),
+            "--preview",
+        ]
+    )
+    text = capsys.readouterr().out.lower()
+    assert preview == 0
+    assert "notes sit outside the table" in text
+    loaded = main(
+        [
+            "upload",
+            str(nameless),
+            "--dataset",
+            "retail_logistics.orders",
+            "--file-date",
+            "2026-12-01",
+            "--rules",
+            str(rules_root),
+        ]
+    )
+    assert loaded != 0
 
 
 def test_new_rule_column_is_added_to_the_table(

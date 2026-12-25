@@ -148,6 +148,73 @@ def scan_version(path: Path, version: LayoutVersion) -> tuple[list[str], int, li
     return headers, count, rows
 
 
+def leftover_cells(
+    path: Path,
+    version: LayoutVersion,
+    mapping: dict[str, int],
+    ignored_headers: list[str] | None = None,
+    trim: bool = True,
+) -> list[dict]:
+    from catalog.load.text import normalize_header
+
+    sheet = choose_sheet_for_version(path, version)
+    used = set(mapping.values())
+    ignored = {normalize_header(item, trim=trim) for item in (ignored_headers or [])}
+    found: list[dict] = []
+    headers: list[str] = []
+    for index, row in enumerate(iter_raw_rows(path, sheet), start=1):
+        if index < version.header_row:
+            for col, cell in enumerate(row, start=1):
+                if cell not in (None, "") and str(cell).strip():
+                    found.append(
+                        {
+                            "cell": f"{get_column_letter(col)}{index}",
+                            "value": str(cell),
+                        }
+                    )
+            continue
+        if index == version.header_row:
+            headers = ["" if cell is None else str(cell) for cell in row]
+            continue
+        for col, cell in enumerate(row):
+            if col in used:
+                continue
+            if cell in (None, "") or str(cell).strip() == "":
+                continue
+            header = headers[col] if col < len(headers) else ""
+            if str(header).strip() and normalize_header(header, trim=trim) in ignored:
+                continue
+            if str(header).strip() == "":
+                found.append({"cell": f"{get_column_letter(col + 1)}{index}", "value": str(cell)})
+            else:
+                found.append(
+                    {
+                        "cell": f"{get_column_letter(col + 1)}{index}",
+                        "value": str(cell),
+                        "header": str(header).strip(),
+                    }
+                )
+    return found
+
+
+def count_mapped_rows(path: Path, version: LayoutVersion, mapping: dict[str, int]) -> int:
+    sheet = choose_sheet_for_version(path, version)
+    count = 0
+    indexes = list(mapping.values())
+    for index, row in enumerate(iter_raw_rows(path, sheet), start=1):
+        if index <= version.header_row:
+            continue
+        if indexes and all(
+            (index_ >= len(row) or row[index_] in (None, "") or str(row[index_]).strip() == "")
+            for index_ in indexes
+        ):
+            continue
+        if not indexes and is_blank_row(row):
+            continue
+        count += 1
+    return count
+
+
 def count_sheet_rows(path: Path, sheet: str) -> int:
     return sum(1 for _ in iter_raw_rows(path, None if suffix_of(path) == ".csv" else sheet))
 

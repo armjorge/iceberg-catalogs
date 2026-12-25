@@ -38,8 +38,18 @@ from catalog.load.rules import (
     split_dataset,
 )
 from catalog.load.settings import read_rules_folder, save_rules_folder
-from catalog.load.upload import load_file, login_error, parse_file_date, preview_file
-from catalog.load.write import _snapshot_props, catalog, is_missing_table, load_named_table
+from catalog.load.upload import load_file, login_error, preview_file, require_file_date, suggest_file_date
+from catalog.load.write import (
+    _snapshot_props,
+    catalog,
+    correct_file_date,
+    is_missing_table,
+    load_named_table,
+    read_storage,
+)
+from catalog.load.initiatives import add_database, load_initiatives, save_initiatives
+from catalog.load.profile import draft_page_rule
+from catalog.app.warehouse import connect_motherduck, setup_sql, table_query
 
 HIDDEN_TABLES = {"files", "catalog_docs", "sheet_info"}
 
@@ -90,7 +100,8 @@ def remember_rules(folder: str) -> dict:
 def catalog_list(initiative: str | None = None, search: str = "", tags: list[str] | None = None, mode: str = "all") -> dict:
     folder = rules_folder()
     rows = _dataset_rows(folder)
-    initiatives = sorted({row["initiative"] for row in rows})
+    listed = [item["name"] for item in load_initiatives(folder)]
+    initiatives = sorted(set(listed) | {row["initiative"] for row in rows})
     grouped: dict[str, dict] = {}
     for row in rows:
         grouped.setdefault(
@@ -120,7 +131,7 @@ def table_detail(dataset: str) -> dict:
         document = load_rule_document(folder, dataset)
     except RuleError:
         rule = None
-    stored_table = "sheet_rows" if rule and rule.schema == "read" else table
+    stored_table = read_storage(rule)[0] if rule and rule.schema == "read" else table
     columns: list[str] = []
     rows: list[dict] = []
     files: list[dict] = []
@@ -148,6 +159,8 @@ def table_detail(dataset: str) -> dict:
         "database": database,
         "table": table,
         "schema": rule.schema if rule else None,
+        "initiative": initiative_of(database),
+        "stored_table": stored_table,
         "rule": document,
         "columns": columns,
         "rows": rows,
@@ -159,15 +172,24 @@ def table_detail(dataset: str) -> dict:
     }
 
 
-def preview_uploads(dataset: str, paths: list[Path]) -> dict:
+def preview_uploads(dataset: str, paths: list[Path], leave_out: list[bool] | None = None) -> dict:
     folder = rules_folder()
     rule = load_rule(folder, dataset)
-    database, _table = split_dataset(dataset)
-    results = [_outcome_dict(preview_file(path, rule)) for path in paths]
+    database, table = split_dataset(dataset)
+    flags = leave_out or [False] * len(paths)
+    results = [
+        _outcome_dict(preview_file(path, rule, leave_out=bool(flags[index] if index < len(flags) else False)))
+        for index, path in enumerate(paths)
+    ]
+    stored = read_storage(rule)[0] if rule.schema == "read" else table
+    needs_columns = rule.schema == "write" and not any(version.columns for version in rule.versions)
     return {
         "dataset": dataset,
         "initiative": initiative_of(database),
         "database": database,
+        "table": stored,
+        "schema": rule.schema,
+        "needs_columns": needs_columns,
         "results": results,
     }
 
@@ -184,7 +206,20 @@ def load_uploads(dataset: str, items: list[dict], *, confirm: bool) -> dict:
     results = []
     for item in items:
         path = Path(item["path"])
-        file_date = parse_file_date(item.get("file_date") or "now")
+        try:
+            file_date = require_file_date(item.get("file_date"))
+        except ValueError as exc:
+            results.append(
+                {
+                    "file_name": Path(item.get("path") or "").name,
+                    "status": "rejected",
+                    "reason": str(exc),
+                    "fix": "Use a date and time in the form YYYY-MM-DD HH:MM:SS",
+                    "row_count": 0,
+                    "rows_loaded": 0,
+                }
+            )
+            continue
         outcome = load_file(
             path,
             rule,
@@ -192,32 +227,71 @@ def load_uploads(dataset: str, items: list[dict], *, confirm: bool) -> dict:
             yes=bool(item.get("yes")),
             source_url=item.get("source_url") or "",
             notes=item.get("notes") or "",
+            leave_out=bool(item.get("leave_out")),
         )
         results.append(_outcome_dict(outcome))
+    stored = read_storage(rule)[0] if rule.schema == "read" else split_dataset(dataset)[1]
     return {
         "dataset": dataset,
         "initiative": initiative_of(database),
+        "database": database,
+        "table": stored,
         "results": results,
     }
 
 
 def draft_dataset(path: Path, dataset: str, schema: str) -> dict:
     try:
-        draft = draft_from_file(path, dataset, schema)
+        drafted = draft_page_rule([path], dataset, schema)
     except ProfileError as exc:
         raise RuleError(str(exc)) from exc
     extra = {}
     if schema == "read":
         extra = inspect_read_file(path)
-    return {"draft": draft, "inspect": extra}
+    return {"draft": drafted["draft"], "inspect": extra, "compare": drafted.get("compare") or []}
 
 
-def save_dataset_rule(dataset: str, draft: dict, *, confirm: bool) -> dict:
+def draft_many(paths: list[Path], dataset: str, schema: str) -> dict:
+    drafted = draft_page_rule(paths, dataset, schema)
+    inspect = inspect_read_file(paths[0]) if paths and schema == "read" else {}
+    return {"draft": drafted["draft"], "inspect": inspect, "compare": drafted.get("compare") or []}
+
+
+def save_dataset_rule(dataset: str, draft: dict, *, confirm: bool, replace: bool = False, initiative: str = "", database: str = "") -> dict:
     if not confirm:
         raise RuleError("save only after confirm")
     folder = rules_folder()
+    path = folder / "rules" / split_dataset(dataset)[0] / f"{split_dataset(dataset)[1]}.yml"
+    if path.is_file() and not replace:
+        raise RuleError("this dataset already exists; confirm to replace its rule")
+    db, table = split_dataset(dataset)
+    from catalog.load.initiatives import valid_name
+
+    if not valid_name(db) or not valid_name(table):
+        raise RuleError("database and table names use lowercase letters, numbers and underscores")
+    if initiative:
+        if not valid_name(initiative):
+            raise RuleError("initiative names use lowercase letters, numbers and underscores")
+        add_database(folder, initiative, db)
+    elif database:
+        add_database(folder, initiative_of(db), db)
+    draft = dict(draft)
+    draft["dataset"] = dataset
+    if str(draft.get("schema") or "") == "read" and not draft.get("stored_table"):
+        draft["stored_table"] = table
+        draft["stored_info"] = f"{table}_sheet_info"
+    _require_named_columns(draft)
     saved = save_draft(folder, dataset, draft)
     return {"saved": str(saved), "rule": draft}
+
+
+def _require_named_columns(document: dict) -> None:
+    if str(document.get("schema") or "") != "write":
+        return
+    for version in (document.get("versions") or {}).values():
+        for column in version.get("columns") or []:
+            if not str(column.get("name") or "").strip() or column.get("needs_name"):
+                raise RuleError("every column needs a name before the rule can be saved")
 
 
 def save_rule_document(dataset: str, document: dict, *, confirm: bool) -> dict:
@@ -226,6 +300,7 @@ def save_rule_document(dataset: str, document: dict, *, confirm: bool) -> dict:
     folder = rules_folder()
     document = dict(document)
     document["dataset"] = dataset
+    _require_named_columns(document)
     saved = save_rule(folder, dataset, document)
     return {"saved": str(saved), "rule": load_rule_document(folder, dataset)}
 
@@ -281,7 +356,7 @@ def inspect_read_file(path: Path) -> dict:
         first_rows = []
         letters: list[str] = []
         for index, row in enumerate(iter_raw_rows(path, chosen), start=1):
-            if index <= 8:
+            if index <= 20:
                 first_rows.append(["" if cell is None else str(cell) for cell in row])
             for col, cell in enumerate(row, start=1):
                 from openpyxl.utils import get_column_letter
@@ -289,7 +364,7 @@ def inspect_read_file(path: Path) -> dict:
                 letter = get_column_letter(col)
                 if letter not in letters:
                     letters.append(letter)
-            if index >= 8 and letters:
+            if index >= 20 and letters:
                 break
         sheets.append(
             {
@@ -372,6 +447,14 @@ def _outcome_dict(outcome) -> dict:
         "sheets": outcome.sheets,
         "unknown_headers": outcome.unknown_headers,
         "missing_required": outcome.missing_required,
+        "leftovers": outcome.leftovers,
+        "ignored_headers": outcome.ignored_headers,
+        "unmatched_conditions": outcome.unmatched_conditions,
+        "unused_sheets": outcome.unused_sheets,
+        "matching_sheet": outcome.matching_sheet,
+        "fix": outcome.fix,
+        "suggested_date": outcome.suggested_date or suggest_file_date(outcome.file_name),
+        "rows_loaded": outcome.rows_loaded,
     }
 
 
@@ -386,8 +469,9 @@ def _dataset_rows(folder: Path) -> list[dict]:
             schema = None
             found[dataset] = _empty_row(folder, dataset, schema, error=str(exc))
             continue
-        stored = "sheet_rows" if schema == "read" else table
+        stored = read_storage(rule)[0] if schema == "read" else table
         description = load_description(folder, dataset)
+        needs_columns = schema == "write" and not any(version.columns for version in rule.versions)
         found[dataset] = {
             "dataset": dataset,
             "database": database,
@@ -402,6 +486,7 @@ def _dataset_rows(folder: Path) -> list[dict]:
             "database_tags": description.get("database_tags") or [],
             "tags": table_tags(folder, database, table),
             "error": None,
+            "needs_columns": needs_columns,
         }
     glue_tables = _list_glue_tables()
     for database, table in glue_tables:
@@ -459,7 +544,7 @@ def _list_glue_tables() -> list[tuple[str, str]]:
         database = namespace[0] if isinstance(namespace, tuple) else str(namespace)
         for ident in catalog().list_tables(database):
             table = ident[-1] if isinstance(ident, tuple) else str(ident).split(".")[-1]
-            if table in HIDDEN_TABLES:
+            if table in HIDDEN_TABLES or table.endswith("_sheet_info"):
                 continue
             found.append((database, table))
     return found
@@ -512,6 +597,7 @@ def _fill_table_stats(found: dict[str, dict]) -> None:
                 row["last_file"] = ""
             else:
                 row["last_file"] = _last_file_name(files or [], payload["file_ids"])
+                row["last_file_date"] = _last_file_date(files or [], payload["file_ids"])
 
 
 def _scan_files_table(database: str) -> list[dict]:
@@ -533,6 +619,14 @@ def _last_file_name(files: list[dict], file_ids: set[str]) -> str:
     return str(latest.get("file_name") or "")
 
 
+def _last_file_date(files: list[dict], file_ids: set[str]) -> str:
+    matched = [row for row in files if row.get("file_id") in file_ids]
+    if not matched:
+        return ""
+    latest = max(matched, key=lambda item: str(item.get("file_date") or ""))
+    return str(latest.get("file_date") or "")
+
+
 def _snapshot_row_count(table) -> int:
     snapshot = table.current_snapshot()
     if snapshot is None or snapshot.summary is None:
@@ -548,6 +642,216 @@ def _snapshot_row_count(table) -> int:
 
 def _snapshot_file_ids(table) -> set[str]:
     return {props["file_id"] for props in _snapshot_props(table) if props.get("file_id")}
+
+
+def list_saved_initiatives() -> dict:
+    folder = rules_folder()
+    return {"initiatives": load_initiatives(folder)}
+
+
+def save_initiative_list(items: list[dict]) -> dict:
+    folder = rules_folder()
+    current = {db: item["name"] for item in load_initiatives(folder) for db in item["databases"]}
+    incoming = {db: item["name"] for item in items for db in item.get("databases") or []}
+    for database, owner in incoming.items():
+        previous = current.get(database)
+        if previous and previous != owner and _database_has_tables(database):
+            raise RuleError(
+                f"{database} already has tables, so it cannot move to another initiative. "
+                "Existing tables and originals stay where they are."
+            )
+    save_initiatives(folder, items)
+    return list_saved_initiatives()
+
+
+def _database_has_tables(database: str) -> bool:
+    try:
+        tables = catalog().list_tables(database)
+    except Exception as exc:
+        if is_missing_table(exc):
+            return False
+        raise
+    return any(
+        (ident[-1] if isinstance(ident, tuple) else str(ident).split(".")[-1]) not in HIDDEN_TABLES
+        for ident in tables
+    )
+
+
+def correct_loaded_date(dataset: str, file_id: str, file_date: str) -> dict:
+    rule = load_rule(rules_folder(), dataset)
+    changed = correct_file_date(rule, file_id, file_date)
+    return {"ok": True, "rows": changed, "file_date": file_date}
+
+
+def warehouse_connect(databases: list[str], *, confirm: bool, replace_key: bool = False) -> dict:
+    return connect_motherduck(databases, confirm=confirm, replace_key=replace_key)
+
+
+def warehouse_setup() -> dict:
+    return setup_sql()
+
+
+def copy_table_query(dataset: str) -> dict:
+    detail = table_detail(dataset)
+    stored = detail["table"]
+    rule = None
+    try:
+        rule = load_rule(rules_folder(), dataset)
+    except RuleError:
+        rule = None
+    if rule and rule.schema == "read":
+        stored = read_storage(rule)[0]
+    full = f"{detail['database']}.{stored}"
+    return {"sql": table_query(full, detail.get("columns") or []), "table": full}
+
+
+def switch_schema(dataset: str, schema: str, *, confirm: bool) -> dict:
+    folder = rules_folder()
+    rule_doc = load_rule_document(folder, dataset)
+    old = load_rule(folder, dataset)
+    database, table = split_dataset(dataset)
+    old_table = read_storage(old)[0] if old.schema == "read" else table
+    new_table = f"{table}_from_{schema}"
+    trial = dict(rule_doc)
+    trial["schema"] = schema
+    trial["stored_table"] = new_table
+    if schema == "read":
+        trial["stored_info"] = f"{new_table}_sheet_info"
+    from catalog.load.rules import DatasetRule, LayoutVersion, RuleColumn
+
+    versions = []
+    for version_id, body in (trial.get("versions") or {}).items():
+        versions.append(
+            LayoutVersion(
+                id=str(version_id),
+                sheets=list(body.get("sheets") or []),
+                header_row=int(body.get("header_row") or 1),
+                columns=[
+                    RuleColumn(
+                        name=item["name"],
+                        headers=list(item.get("headers") or [item["name"]]),
+                        optional=bool(item.get("optional", False)),
+                        date=bool(item.get("date", False)),
+                    )
+                    for item in body.get("columns") or []
+                ],
+            )
+        )
+    new_rule = DatasetRule(
+        dataset=dataset,
+        schema=schema,
+        ignore_case_and_trim=True if trial.get("ignore_case_and_trim") is None else bool(trial.get("ignore_case_and_trim")),
+        versions=versions,
+        ignored_headers=[str(item) for item in (trial.get("ignored_headers") or [])],
+        conditions=list(trial.get("conditions") or []),
+        tables=list(trial.get("tables") or []),
+        stored_table=new_table,
+        stored_info=trial.get("stored_info"),
+    )
+    originals = _dataset_originals(old)
+    dates = _file_dates_by_name(database)
+    old_counts = _rows_by_file_name(database, old_table)
+    counts = []
+    for path in originals:
+        file_date = dates.get(path.name) or "2026-01-01 00:00:00"
+        try:
+            file_date = require_file_date(file_date)
+        except ValueError:
+            file_date = file_date[:10] + " 00:00:00" if len(file_date) >= 10 else "2026-01-01 00:00:00"
+        outcome = load_file(path, new_rule, file_date, yes=False, leave_out=True)
+        if outcome.status == "already_loaded":
+            outcome.status = "loaded"
+        new_rows = _rows_by_file_name(database, new_table).get(path.name)
+        if new_rows is None:
+            new_rows = outcome.rows_loaded if outcome.rows_loaded is not None else outcome.row_count
+        counts.append(
+            {
+                "file": path.name,
+                "old_rows": old_counts.get(path.name, 0),
+                "new_rows": new_rows or 0,
+                "status": outcome.status,
+                "reason": outcome.reason,
+            }
+        )
+    result = {
+        "ok": True,
+        "old_table": f"{database}.{old_table}",
+        "new_table": f"{database}.{new_table}",
+        "counts": counts,
+        "note": "The old table was kept.",
+        "switched": False,
+    }
+    if confirm:
+        save_rule(folder, dataset, trial)
+        result["switched"] = True
+    return result
+
+
+def _rows_by_file_name(database: str, table: str) -> dict[str, int]:
+    try:
+        rows = load_named_table(database, table).scan().to_arrow().to_pylist()
+    except Exception as exc:
+        if is_missing_table(exc):
+            return {}
+        raise
+    counts: dict[str, int] = {}
+    for row in rows:
+        name = str(row.get("file_name") or "")
+        if name:
+            counts[name] = counts.get(name, 0) + 1
+    return counts
+
+
+def _dataset_originals(rule) -> list[Path]:
+    database, table = split_dataset(rule.dataset)
+    stored = read_storage(rule)[0] if rule.schema == "read" else table
+    root = Path(os.environ["CATALOG_ORIGINALS"]) if os.environ.get("CATALOG_ORIGINALS") else None
+    if root is not None and root.is_dir():
+        folder = root / initiative_of(database) / database / stored
+        if folder.is_dir():
+            return [path for path in folder.rglob("*") if path.is_file()]
+        return []
+    if os.environ.get("CATALOG_TEST") == "1":
+        return []
+    import tempfile
+
+    from catalog.aws import client
+    from catalog.load.write import main_bucket
+
+    prefix = f"originals/{initiative_of(database)}/{database}/{stored}/"
+    dest = Path(tempfile.mkdtemp(prefix="catalog-originals-"))
+    s3 = client("s3")
+    token = None
+    found: list[Path] = []
+    while True:
+        kwargs = {"Bucket": main_bucket(), "Prefix": prefix}
+        if token:
+            kwargs["ContinuationToken"] = token
+        page = s3.list_objects_v2(**kwargs)
+        for item in page.get("Contents") or []:
+            key = item["Key"]
+            if key.endswith("/"):
+                continue
+            target = dest / Path(key).name
+            if target.exists():
+                target = dest / key.replace("/", "_")
+            s3.download_file(main_bucket(), key, str(target))
+            found.append(target)
+        if not page.get("IsTruncated"):
+            break
+        token = page.get("NextContinuationToken")
+    return found
+
+
+def _file_dates_by_name(database: str) -> dict[str, str]:
+    try:
+        rows = _scan_files_table(database)
+    except Exception:
+        return {}
+    found = {}
+    for row in rows:
+        found[str(row.get("file_name") or "")] = str(row.get("file_date") or "")
+    return found
 
 
 def _read_dataset_name(folder: Path, database: str, table: str) -> str:

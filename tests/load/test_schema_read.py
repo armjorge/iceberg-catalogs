@@ -54,7 +54,7 @@ def test_schema_on_read_stores_one_row_per_sheet_row(
         ]
     )
     assert code == 0
-    table = write_mod.load_named_table("health_demand", "sheet_rows")
+    table = write_mod.load_named_table("health_demand", "demand")
     rows = table.scan().to_arrow().to_pylist()
     assert len(rows) == 3
     third = next(row for row in rows if str(row["row_number"]) == "3")
@@ -66,7 +66,7 @@ def test_schema_on_read_stores_one_row_per_sheet_row(
     assert third["file_date"]
     assert third["loaded_at"]
     assert third["file_id"]
-    info = write_mod.load_named_table("health_demand", "sheet_info").scan().to_arrow().to_pylist()
+    info = write_mod.load_named_table("health_demand", "demand_sheet_info").scan().to_arrow().to_pylist()
     kinds = {row["kind"] for row in info}
     assert "header" in kinds
     assert "merged" in kinds

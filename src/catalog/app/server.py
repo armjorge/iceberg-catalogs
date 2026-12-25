@@ -90,9 +90,18 @@ def create_app(token: str | None = None) -> FastAPI:
         return _call(lambda: api.table_detail(dataset))
 
     @app.post("/api/preview")
-    async def api_preview(dataset: str = Form(...), files: list[UploadFile] = File(...)):
+    async def api_preview(dataset: str = Form(...), files: list[UploadFile] = File(...), leave_out: str = Form("[]")):
+        import json
+
         paths = await _store_uploads(files)
-        return _call(lambda: api.preview_uploads(dataset, paths))
+        flags = json.loads(leave_out or "[]")
+        return _call(lambda: api.preview_uploads(dataset, paths, flags))
+
+    @app.get("/api/suggest-date")
+    def api_suggest_date(name: str):
+        from catalog.load.upload import suggest_file_date
+
+        return {"file_date": suggest_file_date(name)}
 
     @app.post("/api/load")
     async def api_load(request: Request):
@@ -100,14 +109,65 @@ def create_app(token: str | None = None) -> FastAPI:
         return _call(lambda: api.load_uploads(payload["dataset"], payload.get("files") or [], confirm=bool(payload.get("confirm"))))
 
     @app.post("/api/draft")
-    async def api_draft(dataset: str = Form(...), schema_mode: str = Form(...), file: UploadFile = File(...)):
-        paths = await _store_uploads([file])
-        return _call(lambda: api.draft_dataset(paths[0], dataset, schema_mode))
+    async def api_draft(
+        dataset: str = Form(...),
+        schema_mode: str = Form(...),
+        files: list[UploadFile] = File(default=[]),
+    ):
+        paths = await _store_uploads(files) if files else []
+        return _call(lambda: api.draft_many(paths, dataset, schema_mode))
 
     @app.post("/api/dataset")
     async def api_save_dataset(request: Request):
         payload = await request.json()
-        return _call(lambda: api.save_dataset_rule(payload["dataset"], payload["rule"], confirm=bool(payload.get("confirm"))))
+        return _call(
+            lambda: api.save_dataset_rule(
+                payload["dataset"],
+                payload["rule"],
+                confirm=bool(payload.get("confirm")),
+                replace=bool(payload.get("replace")),
+                initiative=payload.get("initiative") or "",
+                database=payload.get("database") or "",
+            )
+        )
+
+    @app.get("/api/initiatives")
+    def api_initiatives():
+        return _call(api.list_saved_initiatives)
+
+    @app.post("/api/initiatives")
+    async def api_save_initiatives(request: Request):
+        payload = await request.json()
+        return _call(lambda: api.save_initiative_list(payload.get("initiatives") or []))
+
+    @app.post("/api/file-date")
+    async def api_file_date(request: Request):
+        payload = await request.json()
+        return _call(lambda: api.correct_loaded_date(payload["dataset"], payload["file_id"], payload["file_date"]))
+
+    @app.post("/api/schema-switch")
+    async def api_schema_switch(request: Request):
+        payload = await request.json()
+        return _call(lambda: api.switch_schema(payload["dataset"], payload["schema"], confirm=bool(payload.get("confirm"))))
+
+    @app.post("/api/warehouse")
+    async def api_warehouse(request: Request):
+        payload = await request.json()
+        return _call(
+            lambda: api.warehouse_connect(
+                payload.get("databases") or [],
+                confirm=bool(payload.get("confirm")),
+                replace_key=bool(payload.get("replace_key")),
+            )
+        )
+
+    @app.get("/api/warehouse/setup")
+    def api_warehouse_setup():
+        return _call(api.warehouse_setup)
+
+    @app.get("/api/table/{dataset}/query")
+    def api_table_query(dataset: str):
+        return _call(lambda: api.copy_table_query(dataset))
 
     @app.get("/api/rule/{dataset}")
     def api_rule(dataset: str):
@@ -200,10 +260,11 @@ def create_app(token: str | None = None) -> FastAPI:
             items.append(
                 {
                     "path": str(path),
-                    "file_date": meta.get("file_date") or "now",
+                    "file_date": meta.get("file_date") or "",
                     "source_url": meta.get("source_url") or "",
                     "notes": meta.get("notes") or "",
                     "yes": bool(meta.get("yes")),
+                    "leave_out": bool(meta.get("leave_out")),
                 }
             )
         return _call(lambda: api.load_uploads(dataset, items, confirm=confirm.lower() in {"1", "true", "yes"}))
