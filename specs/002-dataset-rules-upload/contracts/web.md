@@ -43,6 +43,8 @@ Descriptions and tags, table, Connect a warehouse.
   is cleared when the dataset changes
 - Choosing the same file again after removing it works, because the
   file input is reset after each selection
+- While a load is running, the drop area and file picker are blocked
+  and show "Wait for the load to finish"
 - The load button says "Load 1 file" or "Load N files". The
   confirmation lists the file names and the target dataset
 - File dates use a date and time picker and are stored as

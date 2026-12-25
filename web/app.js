@@ -441,8 +441,8 @@ function renderUpload() {
     <h1>Upload</h1>
     <p>Initiative <strong>${esc(dest.initiative || "—")}</strong> · database <strong>${esc(dest.database || "—")}</strong> · table <strong>${esc(dest.table || "—")}</strong></p>
     <label>Dataset <select id="upload-dataset" ${state.loadBusy ? "disabled" : ""}><option value="">Choose a dataset</option>${options}</select></label>
-    <div class="drop" id="drop">Drop files here, or click to choose (xlsx, xlsb, csv)</div>
-    <input id="file-input" type="file" multiple hidden>
+    <div class="drop${state.loadBusy ? " blocked" : ""}" id="drop">${state.loadBusy ? "Wait for the load to finish" : "Drop files here, or click to choose (xlsx, xlsb, csv)"}</div>
+    <input id="file-input" type="file" multiple hidden ${state.loadBusy ? "disabled" : ""}>
     <div class="row">
       <span>File date for all files</span>
       <input id="other-date" type="datetime-local" step="1">
@@ -463,13 +463,34 @@ function renderUpload() {
       <button class="primary" id="open-table">Open table</button></div>` : ""}`;
   const drop = $("drop");
   const input = $("file-input");
-  drop.onclick = () => input.click();
-  drop.ondragover = (event) => { event.preventDefault(); drop.classList.add("over"); };
+  drop.onclick = () => {
+    if (state.loadBusy) {
+      showBanner("Wait for the load to finish");
+      return;
+    }
+    input.click();
+  };
+  drop.ondragover = (event) => {
+    event.preventDefault();
+    if (!state.loadBusy) drop.classList.add("over");
+  };
   drop.ondragleave = () => drop.classList.remove("over");
-  drop.ondrop = (event) => { event.preventDefault(); drop.classList.remove("over"); addFiles(event.dataTransfer.files); };
+  drop.ondrop = (event) => {
+    event.preventDefault();
+    drop.classList.remove("over");
+    if (state.loadBusy) {
+      showBanner("Wait for the load to finish");
+      return;
+    }
+    addFiles(event.dataTransfer.files);
+  };
   input.onchange = () => {
     const chosen = Array.from(input.files || []);
     input.value = "";
+    if (state.loadBusy) {
+      showBanner("Wait for the load to finish");
+      return;
+    }
     addFiles(chosen);
   };
   $("upload-dataset").onchange = (event) => changeUploadDataset(event.target.value).catch((err) => showBanner(err.message));
@@ -507,10 +528,22 @@ function columnNames() {
 }
 
 async function addFiles(fileList) {
+  if (state.loadBusy) {
+    showBanner("Wait for the load to finish");
+    return;
+  }
   clearMessages();
   for (const file of fileList) {
+    if (state.loadBusy) {
+      showBanner("Wait for the load to finish");
+      return;
+    }
     let suggested = nowStamp();
     try { suggested = (await api("/api/suggest-date?name=" + encodeURIComponent(file.name))).file_date; } catch (err) { suggested = nowStamp(); }
+    if (state.loadBusy) {
+      showBanner("Wait for the load to finish");
+      return;
+    }
     state.uploadFiles.push({ file, name: file.name, fileDate: suggested, sourceUrl: "", notes: "", leaveOut: false, reason: "" });
   }
   state.preview = null;

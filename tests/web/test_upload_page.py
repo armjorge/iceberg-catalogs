@@ -75,6 +75,10 @@ if (!confirm.includes("retail_logistics.orders") || !confirm.includes("orders.cs
     assert "Keep files" in html
     assert "Clear list" in html
     assert "loadBusy ? \"disabled\"" in source
+    assert "Wait for the load to finish" in source
+    assert "if (state.loadBusy)" in source
+    assert 'id="file-input"' in source
+    assert "file-input" in source and "disabled" in source
 
 
 def test_remove_and_clear_all_are_wired():
@@ -83,6 +87,19 @@ def test_remove_and_clear_all_are_wired():
     assert "async function clearUploadFiles" in source
     assert "state.preview = null" in source
     assert "if (state.loadBusy) return;" in source
+
+
+def test_adding_files_is_blocked_while_a_load_is_running():
+    source = (WEB / "app.js").read_text(encoding="utf-8")
+    add_files = source.split("async function addFiles", 1)[1].split("async function openUpload", 1)[0]
+    assert 'showBanner("Wait for the load to finish")' in add_files
+    assert "if (state.loadBusy)" in add_files
+    drop = source.split('const drop = $("drop");', 1)[1].split('$("upload-dataset")', 1)[0]
+    assert "Wait for the load to finish" in drop
+    assert "input.click()" in drop
+    assert "addFiles(event.dataTransfer.files)" in drop
+    assert "file-input" in source
+    assert "Wait for the load to finish" in source.split("id=\"drop\"", 1)[1][:400]
 
 
 def test_temporary_upload_folders_are_deleted_after_success_and_error(client: TestClient, tmp_path: Path):
