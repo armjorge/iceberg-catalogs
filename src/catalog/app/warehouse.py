@@ -72,6 +72,7 @@ def policy_for(databases: list[str], bucket: str, account: str) -> dict:
                 "Sid": "ReadSharedGlue",
                 "Effect": "Allow",
                 "Action": [
+                    "glue:GetCatalog",
                     "glue:GetDatabase",
                     "glue:GetDatabases",
                     "glue:GetTable",
@@ -79,7 +80,11 @@ def policy_for(databases: list[str], bucket: str, account: str) -> dict:
                     "glue:GetPartition",
                     "glue:GetPartitions",
                 ],
-                "Resource": [*glue_dbs, *glue_tables] or ["arn:aws:glue:{0}:{1}:catalog".format(REGION, account)],
+                "Resource": [
+                    f"arn:aws:glue:{REGION}:{account}:catalog",
+                    *glue_dbs,
+                    *glue_tables,
+                ],
             },
         ],
     }
@@ -113,6 +118,8 @@ def connect_motherduck(databases: list[str], *, confirm: bool, replace_key: bool
         iam.get_user(UserName=USER_NAME)
     except Exception:
         iam.create_user(UserName=USER_NAME)
+    # Always refresh the read policy when the shared databases change,
+    # even if the existing access key is kept.
     iam.put_user_policy(
         UserName=USER_NAME,
         PolicyName="motherduck-read",
@@ -163,7 +170,7 @@ def setup_sql() -> dict:
         f"  TYPE ICEBERG,\n"
         f"  endpoint_type 'glue',\n"
         f"  warehouse '{account}',\n"
-        f'  "secret" \'{SECRET_NAME}\',\n'
+        f'  "secret" {SECRET_NAME},\n'
         f"  default_schema '{database}'\n"
         f");"
     )
@@ -177,12 +184,14 @@ def table_query(dataset: str, columns: list[str]) -> str:
     database, table = dataset.split(".", 1)
     cols = ", ".join(columns) if columns else "*"
     return (
-        f"DETACH DATABASE IF EXISTS iceberg_catalogs;\n"
-        f"ATTACH 'iceberg_catalogs' AS iceberg_catalogs;\n"
         f"SELECT {cols}\n"
-        f"FROM iceberg_catalogs.{database}.{table};\n\n"
+        f"FROM iceberg_catalogs.{database}.{table}\n"
+        f"LIMIT 100;\n\n"
         f"SELECT file_name, file_date, COUNT(*) AS rows\n"
         f"FROM iceberg_catalogs.{database}.{table}\n"
         f"GROUP BY file_name, file_date\n"
-        f"ORDER BY file_date, file_name;"
+        f"ORDER BY file_date, file_name;\n\n"
+        f"-- Only if a new table does not appear\n"
+        f"DETACH iceberg_catalogs;\n"
+        f"ATTACH 'md:iceberg_catalogs';"
     )

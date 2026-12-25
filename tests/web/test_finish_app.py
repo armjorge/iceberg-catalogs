@@ -139,8 +139,25 @@ def test_copy_query_has_table_and_detach(client: TestClient, tmp_path: Path):
     assert query.status_code == 200, query.text
     sql = query.json()["sql"]
     assert "retail_logistics.orders" in sql
-    assert "DETACH" in sql and "ATTACH" in sql
+    assert "LIMIT 100" in sql
+    assert "Only if a new table does not appear" in sql
+    assert "DETACH iceberg_catalogs;" in sql
+    assert "ATTACH 'md:iceberg_catalogs';" in sql
     assert "file_date" in sql
+
+
+def _policy_allows(policy: dict, action: str, resource: str) -> bool:
+    for statement in policy["Statement"]:
+        if statement.get("Effect") != "Allow":
+            continue
+        actions = statement["Action"] if isinstance(statement["Action"], list) else [statement["Action"]]
+        resources = statement["Resource"] if isinstance(statement["Resource"], list) else [statement["Resource"]]
+        if action not in actions and "*" not in actions:
+            continue
+        for item in resources:
+            if item == resource or (item.endswith("*") and resource.startswith(item[:-1])):
+                return True
+    return False
 
 
 def test_motherduck_policy_denies_unshared_database():
@@ -151,6 +168,16 @@ def test_motherduck_policy_denies_unshared_database():
     assert "originals/" not in text
     assert "s3:PutObject" not in text
     assert "glue:CreateTable" not in text
+    assert "glue:GetCatalog" in text
+    assert "arn:aws:glue:us-east-1:000000000000:catalog" in text
+    assert _policy_allows(policy, "glue:GetCatalog", "arn:aws:glue:us-east-1:000000000000:catalog")
+    assert _policy_allows(policy, "glue:GetDatabase", "arn:aws:glue:us-east-1:000000000000:database/retail_logistics")
+    assert _policy_allows(policy, "glue:GetTable", "arn:aws:glue:us-east-1:000000000000:table/retail_logistics/orders")
+    assert not _policy_allows(policy, "glue:GetDatabase", "arn:aws:glue:us-east-1:000000000000:database/other_sample")
+    assert not _policy_allows(policy, "glue:GetTable", "arn:aws:glue:us-east-1:000000000000:table/other_sample/orders")
+    assert not _policy_allows(policy, "s3:GetObject", "arn:aws:s3:::example-bucket/warehouse/other/other_sample/orders/data.parquet")
+    assert not _policy_allows(policy, "s3:PutObject", "arn:aws:s3:::example-bucket/warehouse/retail/retail_logistics/orders/x")
+    assert not _policy_allows(policy, "glue:CreateTable", "arn:aws:glue:us-east-1:000000000000:table/retail_logistics/orders")
     actions = [action for statement in policy["Statement"] for action in statement["Action"]]
     assert all(not item.endswith("PutObject") for item in actions)
     resources = [resource for statement in policy["Statement"] for resource in (statement["Resource"] if isinstance(statement["Resource"], list) else [statement["Resource"]])]
@@ -266,8 +293,25 @@ def test_motherduck_user_cannot_read_or_write_unshared_database(
         aws_secret_access_key="testing",
         aws_session_token="testing",
     ).get_caller_identity()["Account"]
-    assert not allowed("glue:GetTable", f"arn:aws:glue:us-east-1:{account}:table/other_sample/orders")
+    assert allowed("glue:GetCatalog", f"arn:aws:glue:us-east-1:{account}:catalog")
+    assert allowed("glue:GetDatabase", f"arn:aws:glue:us-east-1:{account}:database/retail_logistics")
     assert allowed("glue:GetTable", f"arn:aws:glue:us-east-1:{account}:table/retail_logistics/orders")
+    assert not allowed("glue:GetDatabase", f"arn:aws:glue:us-east-1:{account}:database/other_sample")
+    assert not allowed("glue:GetTable", f"arn:aws:glue:us-east-1:{account}:table/other_sample/orders")
+    assert not allowed("glue:CreateTable", f"arn:aws:glue:us-east-1:{account}:table/retail_logistics/orders")
+    kept = connect_motherduck(["retail_logistics"], confirm=True, replace_key=False)
+    assert kept["key_id"] == key_id
+    changed = connect_motherduck(["other_sample"], confirm=True, replace_key=False)
+    assert changed["key_id"] == key_id
+    updated = iam.get_user_policy(UserName="iceberg-catalogs-motherduck", PolicyName="motherduck-read")["PolicyDocument"]
+    if isinstance(updated, str):
+        import json
+        from urllib.parse import unquote
+
+        updated = json.loads(unquote(updated))
+    attached = updated
+    assert allowed("glue:GetTable", f"arn:aws:glue:us-east-1:{account}:table/other_sample/orders")
+    assert not allowed("glue:GetTable", f"arn:aws:glue:us-east-1:{account}:table/retail_logistics/orders")
     _ = (user_s3, user_glue)
 
 
@@ -282,6 +326,8 @@ def test_warehouse_connect_does_not_return_secret(client: TestClient):
     setup = client.get("/api/warehouse/setup", headers=TOKEN)
     assert setup.status_code == 200
     assert "CREATE SECRET" in setup.json()["sql"]
+    assert '"secret" iceberg_s3' in setup.json()["sql"]
+    assert "\"secret\" 'iceberg_s3'" not in setup.json()["sql"]
     assert "DuckDB 1.5.2" in setup.json()["duckdb"]
 
 
