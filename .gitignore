@@ -6,6 +6,7 @@ venv/
 dist/
 *.egg-info/
 .pytest_cache/
+.cache/
 
 # Terraform
 .terraform/
@@ -30,3 +31,5 @@ Thumbs.db
 *.tmp
 *.swp
 .idea/
+.vscode/
+.env*

@@ -1,0 +1,179 @@
+# Paths hashed for each test group. A group also lists the shared code it uses.
+groups:
+  init:
+    paths:
+      - src/catalog/init
+      - src/catalog/aws.py
+      - src/catalog/policies.py
+      - src/catalog/terraform.py
+      - src/catalog/cli.py
+      - infra/terraform/init
+      - tests/conftest.py
+      - tests/helpers.py
+      - tests/unit/test_names.py
+      - tests/unit/test_init_session.py
+      - tests/unit/test_custom_bucket_name.py
+      - tests/unit/test_iam_reference.py
+      - tests/contract/test_init_inventory.py
+      - tests/contract/test_iam_init_policies.py
+      - tests/contract/test_private_trust.py
+      - tests/contract/test_cli_init.py
+      - tests/integration/test_init_create.py
+      - tests/integration/test_init_connected.py
+      - tests/integration/test_init_decline.py
+      - tests/integration/test_init_differs.py
+      - tests/integration/test_init_oidc_reuse.py
+      - tests/integration/test_init_reconnect.py
+      - tests/integration/test_init_release_change.py
+      - tests/integration/test_init_resume.py
+    tests:
+      - tests/unit/test_names.py
+      - tests/unit/test_init_session.py
+      - tests/unit/test_custom_bucket_name.py
+      - tests/unit/test_iam_reference.py
+      - tests/contract/test_init_inventory.py
+      - tests/contract/test_iam_init_policies.py
+      - tests/contract/test_private_trust.py
+      - tests/contract/test_cli_init.py
+      - tests/integration/test_init_create.py
+      - tests/integration/test_init_connected.py
+      - tests/integration/test_init_decline.py
+      - tests/integration/test_init_differs.py
+      - tests/integration/test_init_oidc_reuse.py
+      - tests/integration/test_init_reconnect.py
+      - tests/integration/test_init_release_change.py
+      - tests/integration/test_init_resume.py
+    parallel: true
+    fast_command_tests:
+      - tests/contract/test_cli_init.py
+  check:
+    paths:
+      - src/catalog/check
+      - src/catalog/init
+      - src/catalog/deploy/image.py
+      - src/catalog/aws.py
+      - src/catalog/policies.py
+      - src/catalog/terraform.py
+      - src/catalog/cli.py
+      - infra/terraform
+      - specs/001-init-infrastructure/contracts/inventory-step1.md
+      - tests/conftest.py
+      - tests/helpers.py
+      - tests/unit/test_mixed_inventory.py
+      - tests/unit/test_foreign_bucket.py
+      - tests/unit/test_check_rules.py
+      - tests/unit/test_check_readonly.py
+      - tests/unit/test_check_differs.py
+      - tests/unit/test_check_classify.py
+      - tests/unit/test_bucket_stop.py
+      - tests/unit/test_blockers.py
+      - tests/contract/test_inventory_check.py
+      - tests/contract/test_inventory_addresses.py
+      - tests/contract/test_check_report.py
+      - tests/integration/test_check_cases.py
+    tests:
+      - tests/unit/test_mixed_inventory.py
+      - tests/unit/test_foreign_bucket.py
+      - tests/unit/test_check_rules.py
+      - tests/unit/test_check_readonly.py
+      - tests/unit/test_check_differs.py
+      - tests/unit/test_check_classify.py
+      - tests/unit/test_bucket_stop.py
+      - tests/unit/test_blockers.py
+      - tests/contract/test_inventory_check.py
+      - tests/contract/test_inventory_addresses.py
+      - tests/contract/test_check_report.py
+      - tests/integration/test_check_cases.py
+    parallel: true
+  deploy:
+    paths:
+      - src/catalog/deploy
+      - src/catalog/check
+      - src/catalog/init
+      - src/catalog/aws.py
+      - src/catalog/policies.py
+      - src/catalog/terraform.py
+      - src/catalog/cli.py
+      - infra/terraform/deploy
+      - images/loader
+      - tests/conftest.py
+      - tests/helpers.py
+      - tests/unit/test_merge_gate.py
+      - tests/unit/test_loader_image.py
+      - tests/unit/test_deploy_gate.py
+      - tests/unit/test_loader_handler.py
+      - tests/contract/test_iam_deploy_policies.py
+      - tests/integration/test_deploy.py
+    tests:
+      - tests/unit/test_merge_gate.py
+      - tests/unit/test_loader_image.py
+      - tests/unit/test_deploy_gate.py
+      - tests/unit/test_loader_handler.py
+      - tests/contract/test_iam_deploy_policies.py
+      - tests/integration/test_deploy.py
+    parallel: true
+  terraform:
+    paths:
+      - src/catalog/terraform.py
+      - infra/terraform
+      - tests/conftest.py
+      - tests/unit/test_terraform_runner.py
+    tests:
+      - tests/unit/test_terraform_runner.py
+    parallel: true
+  templates:
+    paths:
+      - templates
+      - .github/workflows
+      - tests/contract/test_no_aws_keys.py
+      - tests/contract/test_public_isolation.py
+      - tests/contract/test_check_workflow.py
+      - tests/contract/test_deploy_workflow.py
+    tests:
+      - tests/contract/test_no_aws_keys.py
+      - tests/contract/test_public_isolation.py
+      - tests/contract/test_check_workflow.py
+      - tests/contract/test_deploy_workflow.py
+  rules:
+    paths:
+      - src/catalog/load
+      - tests/rules
+      - tests/groups.yml
+      - scripts/test_changed.py
+    tests:
+      - tests/rules
+  load:
+    paths:
+      - src/catalog/load
+      - src/catalog/cli.py
+      - tests/load
+      - tests/rules
+      - tests/groups.yml
+      - scripts/test_changed.py
+      - examples/retail_logistics
+    tests:
+      - tests/load
+  docs and tags:
+    paths:
+      - src/catalog/docs
+      - tests/docs
+      - tests/groups.yml
+    tests:
+      - tests/docs
+  web:
+    paths:
+      - web
+      - src/catalog/app
+      - src/catalog/load
+      - src/catalog/docs
+      - tests/web
+      - tests/groups.yml
+    tests:
+      - tests/web
+  fivetran:
+    paths:
+      - src/catalog/fivetran.py
+      - tests/fivetran
+      - tests/groups.yml
+    tests:
+      - tests/fivetran

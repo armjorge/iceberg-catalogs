@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Iceberg catalog</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header>
+    <div class="brand">Iceberg catalog</div>
+    <nav>
+      <button data-screen="catalog" class="nav active">Catalog</button>
+      <button data-screen="upload" class="nav">Upload</button>
+      <button data-screen="schema" class="nav">Schema</button>
+      <button data-screen="descriptions" class="nav">Descriptions</button>
+      <button data-screen="warehouse" class="nav">Connect a warehouse</button>
+    </nav>
+  </header>
+  <div id="banner" class="banner hidden"></div>
+  <div id="keep-files" class="dialog hidden">
+    <div class="card">
+      <p id="keep-files-text"></p>
+      <div class="row">
+        <button class="primary" id="keep-files-keep">Keep files</button>
+        <button id="keep-files-clear">Clear list</button>
+      </div>
+    </div>
+  </div>
+  <div class="layout">
+    <aside>
+      <h2>Initiatives</h2>
+      <button class="initiative active" data-initiative="all">All initiatives<br><small>Filter by tag</small></button>
+      <div id="initiative-list"></div>
+      <button id="add-initiative">+ New initiative</button>
+    </aside>
+    <main>
+      <section id="screen-catalog" class="screen"></section>
+      <section id="screen-upload" class="screen hidden"></section>
+      <section id="screen-new" class="screen hidden"></section>
+      <section id="screen-schema" class="screen hidden"></section>
+      <section id="screen-descriptions" class="screen hidden"></section>
+      <section id="screen-table" class="screen hidden"></section>
+      <section id="screen-warehouse" class="screen hidden"></section>
+    </main>
+  </div>
+  <script src="/static/upload_state.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
