@@ -3,7 +3,12 @@
 One YAML file per table. Rules are read from a local folder. Each rule
 is at `rules/<database>/<table>.yml`.
 
-Initiatives are at `rules/initiatives.yml`, with a name and databases.
+Initiatives are at `rules/initiatives.yml`, with a name, databases,
+and an optional folder. The name is what people see. The folder is
+what S3 paths use. If folder is missing, it equals the name. Rename
+changes only the name. If folder is missing, the old name is saved as
+folder first. Rename never moves, copies, or deletes S3 or Glue
+objects. Every save of the initiative list keeps the folder.
 
 Required: `dataset`, `schema`.
 

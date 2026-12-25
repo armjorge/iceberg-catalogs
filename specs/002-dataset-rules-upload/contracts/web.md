@@ -19,7 +19,13 @@ without the token is refused.
 Screens: Catalog, Upload, New dataset, Schema on write, Schema on read,
 Descriptions and tags, table, Connect a warehouse.
 
-- Initiatives come from `rules/initiatives.yml`
+- Initiatives come from `rules/initiatives.yml`. The left list shows
+  the name. Each initiative except All initiatives has a Rename
+  button. Rename changes only the name, keeps the S3 folder, and
+  refreshes the list, the catalog, and the New dataset choices while
+  keeping that initiative selected. An empty name, a name already in
+  use, or a name that breaks the current naming rules is rejected next
+  to the field. Save to GitHub includes the rename.
 - New dataset starts empty and validates names next to each field
 - Upload always shows the initiative, database, and table that receive
   the files
@@ -28,7 +34,8 @@ Descriptions and tags, table, Connect a warehouse.
   `YYYY-MM-DD HH:MM:SS`
 - Preview and check write nothing
 - Load happens one file at a time, after a confirm, with "Load N files"
-- A file uploaded to one initiative never appears in another
+- A file uploaded to one initiative never appears in another. Loads
+  after a rename still write to the original folder.
 - One bad file does not stop the others
 - A file never loads in part
 - Leftover cells are left out only after the person asks

@@ -20,7 +20,7 @@ from pyiceberg.types import NestedField, StringType
 
 from catalog.aws import REGION, endpoint_url, session
 from catalog.init.settings import read_local_bucket
-from catalog.load.rules import DatasetRule, initiative_of, load_rule, split_dataset
+from catalog.load.rules import DatasetRule, initiative_folder_of, load_rule, split_dataset
 from catalog.load.text import to_text
 
 TRACE = ("file_name", "file_date", "loaded_at", "file_id")
@@ -154,7 +154,7 @@ def warehouse_root() -> str:
 
 def table_location(database: str, table: str) -> str:
     root = warehouse_root().rstrip("/")
-    return f"{root}/{initiative_of(database)}/{database}/{table}"
+    return f"{root}/{initiative_folder_of(database)}/{database}/{table}"
 
 
 def catalog():
@@ -281,7 +281,7 @@ def originals_root() -> Path | None:
 def original_key(rule: DatasetRule, file_id: str, name: str) -> str:
     database, table = split_dataset(rule.dataset)
     stored_table = read_storage(rule)[0] if rule.schema == "read" else table
-    return f"originals/{initiative_of(database)}/{database}/{stored_table}/{file_id}/{name}"
+    return f"originals/{initiative_folder_of(database)}/{database}/{stored_table}/{file_id}/{name}"
 
 
 def save_original(path: Path, rule: DatasetRule, file_id: str) -> Path:

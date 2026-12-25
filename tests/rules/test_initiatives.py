@@ -40,3 +40,20 @@ def test_move_refuses_when_tables_exist(tmp_path: Path):
     add_database(folder, "retail", "retail_logistics")
     with pytest.raises(RuleError, match="already has tables"):
         move_database(folder, "retail_logistics", "other", has_tables=True)
+
+
+def test_save_keeps_folder_after_rename(tmp_path: Path):
+    folder = tmp_path / "private"
+    save_initiatives(folder, [{"name": "retail", "databases": ["retail_logistics"]}])
+    from catalog.load.initiatives import rename_initiative
+
+    rename_initiative(folder, "retail", "shops")
+    loaded = load_initiatives(folder)[0]
+    assert loaded["name"] == "shops"
+    assert loaded["folder"] == "retail"
+    save_initiatives(folder, [loaded, {"name": "other", "databases": []}])
+    kept = load_initiatives(folder)[0]
+    assert kept["folder"] == "retail"
+    from catalog.load.initiatives import folder_for_database
+
+    assert folder_for_database(folder, "retail_logistics") == "retail"

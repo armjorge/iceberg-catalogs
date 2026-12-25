@@ -6,12 +6,18 @@ Saved at `rules/initiatives.yml` in the private rules folder.
 
 | Field | Meaning | Validation |
 | --- | --- | --- |
-| `name` | Initiative name | Required. Lowercase letters, numbers, underscores |
+| `name` | Name people see and filter by | Required. Lowercase letters, numbers, underscores |
+| `folder` | Folder used in S3 paths | Optional. If missing, it equals the name |
 | `databases` | Databases in that initiative | A database belongs to one initiative |
 
-An unlisted database keeps the earlier name-prefix behavior. A
-database with tables cannot move to another initiative. Existing
-tables and originals stay where they are.
+An unlisted database keeps the earlier name-prefix behavior. The
+prefix is then both the name and the folder. Rename changes only the
+name. If folder is missing, the old name is saved as folder first.
+Rename does not move, copy, or delete anything in S3 or Glue, and it
+is allowed when the databases already have tables. A database with
+tables cannot move to another initiative. Existing tables and
+originals stay where they are. Every save of the initiative list
+keeps the folder.
 
 ## DatasetRule
 

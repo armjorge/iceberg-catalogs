@@ -9,7 +9,7 @@ from pathlib import Path
 from catalog.aws import REGION, client
 from catalog.init.session import require_session
 from catalog.init.settings import read_local_bucket
-from catalog.load.rules import RuleError, initiative_of
+from catalog.load.rules import RuleError, initiative_folder_of
 from catalog.load.settings import read_rules_folder
 
 USER_NAME = "iceberg-catalogs-motherduck"
@@ -43,7 +43,7 @@ def policy_for(databases: list[str], bucket: str, account: str) -> dict:
     glue_tables = []
     glue_dbs = []
     for database in databases:
-        initiative = initiative_of(database)
+        initiative = initiative_folder_of(database)
         warehouse_arns.append(f"arn:aws:s3:::{bucket}/warehouse/{initiative}/{database}")
         warehouse_arns.append(f"arn:aws:s3:::{bucket}/warehouse/{initiative}/{database}/*")
         glue_dbs.append(f"arn:aws:glue:{REGION}:{account}:database/{database}")
@@ -58,7 +58,7 @@ def policy_for(databases: list[str], bucket: str, account: str) -> dict:
                 "Resource": [f"arn:aws:s3:::{bucket}"],
                 "Condition": {
                     "StringLike": {
-                        "s3:prefix": [f"warehouse/{initiative_of(database)}/{database}/*" for database in databases]
+                        "s3:prefix": [f"warehouse/{initiative_folder_of(database)}/{database}/*" for database in databases]
                     }
                 },
             },

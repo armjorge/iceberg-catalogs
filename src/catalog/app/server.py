@@ -140,6 +140,11 @@ def create_app(token: str | None = None) -> FastAPI:
         payload = await request.json()
         return _call(lambda: api.save_initiative_list(payload.get("initiatives") or []))
 
+    @app.post("/api/initiatives/rename")
+    async def api_rename_initiative(request: Request):
+        payload = await request.json()
+        return _call(lambda: api.rename_saved_initiative(payload.get("old") or "", payload.get("new") or ""))
+
     @app.post("/api/file-date")
     async def api_file_date(request: Request):
         payload = await request.json()

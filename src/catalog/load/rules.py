@@ -58,6 +58,16 @@ def initiative_of(database: str) -> str:
     return database.split("_", 1)[0]
 
 
+def initiative_folder_of(database: str) -> str:
+    from catalog.load.initiatives import folder_for_database
+    from catalog.load.settings import read_rules_folder
+
+    mapped = folder_for_database(read_rules_folder(), database)
+    if mapped:
+        return mapped
+    return database.split("_", 1)[0]
+
+
 def rule_path(folder: Path, dataset: str) -> Path:
     database, table = split_dataset(dataset)
     return folder / "rules" / database / f"{table}.yml"

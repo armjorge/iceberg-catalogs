@@ -388,3 +388,137 @@ def test_schema_switch_keeps_old_table(client: TestClient, tmp_path: Path):
     assert switched.json()["switched"] is True
     old = load_named_table("retail_logistics", "orders").scan().to_arrow().to_pylist()
     assert len(old) == 1
+
+
+def _csv_named(path: Path, order_id: str) -> Path:
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["Order ID", "Item code", "UNITS JAN"])
+        writer.writerow([order_id, "001", "4"])
+    return path
+
+
+def _load_orders(client: TestClient, path: Path) -> dict:
+    with path.open("rb") as handle:
+        loaded = client.post(
+            "/api/stage-load",
+            headers=TOKEN,
+            data={"dataset": "retail_logistics.orders", "confirm": "true", "payload": '[{"file_date":"2026-12-24 12:00:00"}]'},
+            files=[("files", (path.name, handle, "text/csv"))],
+        )
+    assert loaded.status_code == 200, loaded.text
+    return loaded.json()
+
+
+def _assert_real_folder(tmp_path: Path) -> None:
+    table = load_named_table("retail_logistics", "orders")
+    assert "/retail/retail_logistics/orders" in table.location()
+    assert "/shops/" not in table.location()
+    originals = tmp_path / "originals" / "retail" / "retail_logistics" / "orders"
+    assert originals.is_dir()
+    assert any(path.is_file() for path in originals.rglob("*"))
+    assert not (tmp_path / "originals" / "shops").exists()
+    assert not (tmp_path / "warehouse" / "shops").exists()
+
+
+def test_rename_before_load_keeps_the_original_folder(client: TestClient, tmp_path: Path, rules_root: Path):
+    saved = client.post(
+        "/api/initiatives",
+        headers=TOKEN,
+        json={"initiatives": [{"name": "retail", "databases": ["retail_logistics"]}]},
+    )
+    assert saved.status_code == 200, saved.text
+    renamed = client.post("/api/initiatives/rename", headers=TOKEN, json={"old": "retail", "new": "shops"})
+    assert renamed.status_code == 200, renamed.text
+    item = next(row for row in renamed.json()["initiatives"] if row["name"] == "shops")
+    assert item["folder"] == "retail"
+    catalog = client.get("/api/catalog", headers=TOKEN).json()
+    assert "shops" in catalog["initiatives"]
+    assert "retail" not in catalog["initiatives"]
+    row = next(item for item in catalog["tables"] if item["dataset"] == "retail_logistics.orders")
+    assert row["initiative"] == "shops"
+    first = _load_orders(client, _csv_named(tmp_path / "orders.csv", "1001"))
+    assert first["results"][0]["status"] == "loaded"
+    _assert_real_folder(tmp_path)
+    second = _load_orders(client, _csv_named(tmp_path / "orders-2.csv", "1002"))
+    assert second["results"][0]["status"] == "loaded"
+    _assert_real_folder(tmp_path)
+    policy = policy_for(["retail_logistics"], "example-bucket", "000000000000")
+    assert "warehouse/retail/retail_logistics" in str(policy)
+    assert "warehouse/shops/" not in str(policy)
+    again = client.post(
+        "/api/initiatives",
+        headers=TOKEN,
+        json={"initiatives": [{"name": "shops", "databases": ["retail_logistics"]}, {"name": "other", "databases": []}]},
+    )
+    assert again.status_code == 200, again.text
+    kept = next(row for row in again.json()["initiatives"] if row["name"] == "shops")
+    assert kept["folder"] == "retail"
+    text = (rules_root / "rules" / "initiatives.yml").read_text(encoding="utf-8")
+    assert "folder: retail" in text
+
+
+def test_rename_after_load_keeps_the_original_folder(client: TestClient, tmp_path: Path):
+    saved = client.post(
+        "/api/initiatives",
+        headers=TOKEN,
+        json={"initiatives": [{"name": "retail", "databases": ["retail_logistics"]}]},
+    )
+    assert saved.status_code == 200, saved.text
+    first = _load_orders(client, _csv_named(tmp_path / "orders.csv", "1001"))
+    assert first["results"][0]["status"] == "loaded"
+    renamed = client.post("/api/initiatives/rename", headers=TOKEN, json={"old": "retail", "new": "shops"})
+    assert renamed.status_code == 200, renamed.text
+    catalog = client.get("/api/catalog", headers=TOKEN).json()
+    row = next(item for item in catalog["tables"] if item["dataset"] == "retail_logistics.orders")
+    assert row["initiative"] == "shops"
+    second = _load_orders(client, _csv_named(tmp_path / "orders-2.csv", "1002"))
+    assert second["results"][0]["status"] == "loaded"
+    _assert_real_folder(tmp_path)
+    policy = policy_for(["retail_logistics"], "example-bucket", "000000000000")
+    assert "warehouse/retail/retail_logistics" in str(policy)
+    assert "warehouse/shops/" not in str(policy)
+    moved = client.post(
+        "/api/initiatives",
+        headers=TOKEN,
+        json={"initiatives": [{"name": "other", "folder": "other", "databases": ["retail_logistics"]}]},
+    )
+    assert moved.status_code == 400
+    assert "cannot move" in moved.json()["error"]
+
+
+def test_rename_unlisted_initiative_adds_it_to_the_file(client: TestClient, rules_root: Path):
+    catalog = client.get("/api/catalog", headers=TOKEN).json()
+    assert "retail" in catalog["initiatives"]
+    assert not (rules_root / "rules" / "initiatives.yml").is_file()
+    renamed = client.post("/api/initiatives/rename", headers=TOKEN, json={"old": "retail", "new": "shops"})
+    assert renamed.status_code == 200, renamed.text
+    item = next(row for row in renamed.json()["initiatives"] if row["name"] == "shops")
+    assert item["folder"] == "retail"
+    assert "retail_logistics" in item["databases"]
+    catalog = client.get("/api/catalog", headers=TOKEN).json()
+    row = next(item for item in catalog["tables"] if item["dataset"] == "retail_logistics.orders")
+    assert row["initiative"] == "shops"
+
+
+def test_rename_rejects_duplicate_empty_and_invalid_names(client: TestClient):
+    saved = client.post(
+        "/api/initiatives",
+        headers=TOKEN,
+        json={
+            "initiatives": [
+                {"name": "retail", "databases": ["retail_logistics"]},
+                {"name": "other", "databases": ["other_sample"]},
+            ]
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    duplicate = client.post("/api/initiatives/rename", headers=TOKEN, json={"old": "retail", "new": "other"})
+    assert duplicate.status_code == 400
+    assert "already in use" in duplicate.json()["error"]
+    empty = client.post("/api/initiatives/rename", headers=TOKEN, json={"old": "retail", "new": ""})
+    assert empty.status_code == 400
+    assert "required" in empty.json()["error"].lower()
+    invalid = client.post("/api/initiatives/rename", headers=TOKEN, json={"old": "retail", "new": "Shops"})
+    assert invalid.status_code == 400
+    assert "lowercase" in invalid.json()["error"]

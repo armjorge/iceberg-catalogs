@@ -30,6 +30,7 @@ from catalog.load.read import (
 )
 from catalog.load.rules import (
     RuleError,
+    initiative_folder_of,
     initiative_of,
     list_rule_datasets,
     load_rule,
@@ -47,7 +48,14 @@ from catalog.load.write import (
     load_named_table,
     read_storage,
 )
-from catalog.load.initiatives import add_database, load_initiatives, save_initiatives
+from catalog.load.initiatives import (
+    add_database,
+    item_folder,
+    keep_saved_folders,
+    load_initiatives,
+    rename_initiative,
+    save_initiatives,
+)
 from catalog.load.profile import draft_page_rule, merge_identical_versions
 from catalog.app.warehouse import connect_motherduck, setup_sql, table_query
 
@@ -665,8 +673,10 @@ def list_saved_initiatives() -> dict:
 
 def save_initiative_list(items: list[dict]) -> dict:
     folder = rules_folder()
-    current = {db: item["name"] for item in load_initiatives(folder) for db in item["databases"]}
-    incoming = {db: item["name"] for item in items for db in item.get("databases") or []}
+    current_items = load_initiatives(folder)
+    items = keep_saved_folders(items, current_items)
+    current = {db: item_folder(item) for item in current_items for db in item["databases"]}
+    incoming = {db: item_folder(item) for item in items for db in item.get("databases") or []}
     for database, owner in incoming.items():
         previous = current.get(database)
         if previous and previous != owner and _database_has_tables(database):
@@ -676,6 +686,38 @@ def save_initiative_list(items: list[dict]) -> dict:
             )
     save_initiatives(folder, items)
     return list_saved_initiatives()
+
+
+def rename_saved_initiative(old: str, new: str) -> dict:
+    folder = rules_folder()
+    old = str(old or "").strip()
+    new = str(new or "").strip()
+    if not new:
+        raise RuleError("Initiative is required")
+    shown = set(catalog_list()["initiatives"])
+    listed = {item["name"] for item in load_initiatives(folder)}
+    if old not in shown and old not in listed:
+        raise RuleError("that initiative was not found")
+    if new != old and (new in shown or new in listed):
+        raise RuleError("that initiative name is already in use")
+    databases = _databases_for_initiative(folder, old)
+    rename_initiative(folder, old, new, databases)
+    return list_saved_initiatives()
+
+
+def _databases_for_initiative(folder: Path, name: str) -> list[str]:
+    found: list[str] = []
+    for item in load_initiatives(folder):
+        if item["name"] == name:
+            return list(item["databases"])
+    for dataset in list_rule_datasets(folder):
+        database, _table = split_dataset(dataset)
+        if initiative_of(database) == name and database not in found:
+            found.append(database)
+    for database, _table in _list_glue_tables():
+        if initiative_of(database) == name and database not in found:
+            found.append(database)
+    return found
 
 
 def _database_has_tables(database: str) -> bool:
@@ -821,7 +863,7 @@ def _dataset_originals(rule) -> list[Path]:
     stored = read_storage(rule)[0] if rule.schema == "read" else table
     root = Path(os.environ["CATALOG_ORIGINALS"]) if os.environ.get("CATALOG_ORIGINALS") else None
     if root is not None and root.is_dir():
-        folder = root / initiative_of(database) / database / stored
+        folder = root / initiative_folder_of(database) / database / stored
         if folder.is_dir():
             return [path for path in folder.rglob("*") if path.is_file()]
         return []
@@ -832,7 +874,7 @@ def _dataset_originals(rule) -> list[Path]:
     from catalog.aws import client
     from catalog.load.write import main_bucket
 
-    prefix = f"originals/{initiative_of(database)}/{database}/{stored}/"
+    prefix = f"originals/{initiative_folder_of(database)}/{database}/{stored}/"
     dest = Path(tempfile.mkdtemp(prefix="catalog-originals-"))
     s3 = client("s3")
     token = None

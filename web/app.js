@@ -3,6 +3,8 @@ const NAME = /^[a-z0-9_]+$/;
 const state = {
   screen: "catalog",
   initiative: "all",
+  renameInitiative: "",
+  renameValue: "",
   catalog: { initiatives: [], databases: [], tables: [], tags: [] },
   savedInitiatives: [],
   search: "",
@@ -146,12 +148,79 @@ function renderInitiatives() {
   for (const name of state.catalog.initiatives) {
     const count = (state.catalog.databases || []).filter((row) => row.initiative === name).length
       || new Set((state.catalog.tables || []).filter((row) => row.initiative === name).map((row) => row.database)).size;
+    const row = document.createElement("div");
+    row.className = "initiative-row";
     const button = document.createElement("button");
     button.className = "initiative" + (state.initiative === name ? " active" : "");
     button.innerHTML = `${esc(name)}<br><small>${count} databases</small>`;
     button.onclick = () => { state.initiative = name; renderInitiatives(); renderCatalog(); };
-    list.appendChild(button);
+    const rename = document.createElement("button");
+    rename.type = "button";
+    rename.className = "rename-initiative";
+    rename.textContent = "Rename";
+    rename.onclick = (event) => {
+      event.stopPropagation();
+      showRenameInitiative(name);
+    };
+    row.appendChild(button);
+    row.appendChild(rename);
+    list.appendChild(row);
+    if (state.renameInitiative === name) {
+      const form = document.createElement("div");
+      form.className = "rename-form";
+      form.innerHTML = `<input id="rename-initiative-name" value="${esc(state.renameValue || name)}"><button type="button" id="save-rename">Save</button><span class="field-error" id="err-rename"></span>`;
+      list.appendChild(form);
+      const input = form.querySelector("#rename-initiative-name");
+      const error = form.querySelector("#err-rename");
+      const paint = () => {
+        error.textContent = initiativeNameProblem(input.value.trim(), name);
+      };
+      input.oninput = paint;
+      paint();
+      form.querySelector("#save-rename").onclick = (event) => saveRenameInitiative(name, input, error, event.target).catch(() => {});
+      input.focus();
+    }
   }
+}
+
+function initiativeNameProblem(value, current) {
+  const problem = nameProblem(value, "Initiative");
+  if (problem) return problem;
+  const names = new Set([...(state.savedInitiatives || []).map((item) => item.name), ...(state.catalog.initiatives || [])]);
+  if (value !== current && names.has(value)) return "that initiative name is already in use";
+  return "";
+}
+
+function showRenameInitiative(name) {
+  state.renameInitiative = name;
+  state.renameValue = name;
+  renderInitiatives();
+}
+
+async function saveRenameInitiative(oldName, input, error, button) {
+  const next = input.value.trim();
+  state.renameValue = next;
+  const problem = initiativeNameProblem(next, oldName);
+  error.textContent = problem;
+  if (problem) throw new Error(problem);
+  try {
+    await withButton(button, async () => {
+      await api("/api/initiatives/rename", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ old: oldName, new: next }) });
+    });
+  } catch (err) {
+    error.textContent = err.message || "Error";
+    throw err;
+  }
+  state.renameInitiative = "";
+  state.renameValue = "";
+  state.initiative = next;
+  await refreshCatalog();
+  if ($("new-initiative")) {
+    const selected = $("new-initiative").value === oldName ? next : $("new-initiative").value;
+    $("new-initiative").innerHTML = initiativeOptions(selected);
+    $("new-database").innerHTML = databaseOptions(selected === "__new__" ? $("new-initiative-name").value : selected, $("new-database").value);
+  }
+  if (state.screen === "catalog") renderCatalog();
 }
 
 function schemaBadge(schema) {
@@ -1064,7 +1133,11 @@ async function createInitiative() {
   const name = (window.prompt("Initiative name") || "").trim();
   const problem = nameProblem(name, "Initiative");
   if (problem) { showBanner(problem); return; }
-  const items = [...state.savedInitiatives, { name, databases: [] }];
+  if ([...(state.savedInitiatives || []).map((item) => item.name), ...(state.catalog.initiatives || [])].includes(name)) {
+    showBanner("that initiative name is already in use");
+    return;
+  }
+  const items = [...state.savedInitiatives.map((item) => ({ ...item })), { name, databases: [] }];
   await api("/api/initiatives", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ initiatives: items }) });
   await refreshCatalog();
 }
